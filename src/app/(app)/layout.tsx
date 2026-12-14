@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { CommandPalette } from "@/components/command-palette";
+import { LiveUpdates } from "@/components/live-updates";
 import { Separator } from "@/components/ui/separator";
 import {
   SidebarInset,
@@ -37,6 +38,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <Suspense fallback={<Skeleton className="h-8 w-64" />}>
             <Palette />
           </Suspense>
+          <div className="ml-auto">
+            <LiveUpdates />
+          </div>
         </header>
         <div className="flex flex-1 flex-col">{children}</div>
       </SidebarInset>

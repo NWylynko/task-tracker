@@ -3,6 +3,7 @@
 import { useTransition } from "react";
 import { toast } from "sonner";
 import type { ActionResult } from "./action-result";
+import { actionFinished, actionStarted } from "./local-actions";
 
 /**
  * Runs a Server Action in a transition and reports refusals as toasts.
@@ -16,6 +17,7 @@ export function useAction() {
   ): Promise<T | undefined> {
     return new Promise((resolve) => {
       startTransition(async () => {
+        actionStarted();
         try {
           const result = await action();
           if (result.ok) {
@@ -34,6 +36,8 @@ export function useAction() {
             "Couldn't reach the server. Check your connection and try again.",
           );
           resolve(undefined);
+        } finally {
+          actionFinished();
         }
       });
     });
