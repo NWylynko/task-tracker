@@ -2,6 +2,8 @@
 
 import { refresh } from "next/cache";
 import type { ActionResult } from "@/lib/action-result";
+import { decideApproval, lookupApproval } from "@/server/auth/agents/approvals";
+import { revokeConnection } from "@/server/auth/agents/connections";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import type { OwnerActor } from "@/server/domain/actor";
@@ -169,4 +171,25 @@ export async function quickSearchAction(query: string) {
     },
     { refresh: false },
   );
+}
+
+/* ------------------------------------------------------------ agents */
+
+/** Settings → Agents: what a typed code would approve. */
+export async function lookupAgentApprovalAction(code: string) {
+  return run(
+    async () => {
+      const found = await lookupApproval({ code });
+      return { ...found, expiresAt: found.expiresAt.toISOString() };
+    },
+    { refresh: false },
+  );
+}
+
+export async function decideAgentApprovalAction(input: unknown) {
+  return run(() => decideApproval(input));
+}
+
+export async function revokeAgentConnectionAction(id: string) {
+  return run(() => revokeConnection(id));
 }

@@ -31,6 +31,7 @@ import {
 } from "@/lib/enums";
 
 export * from "@/lib/enums";
+export * from "./auth-schema";
 
 export const itemType = pgEnum("item_type", ITEM_TYPES);
 export const itemPriority = pgEnum("item_priority", ITEM_PRIORITIES);
@@ -80,6 +81,44 @@ export const agentConnections = pgTable(
   },
   (t) => [index().on(t.oauthClientId)],
 );
+
+export const AGENT_APPROVAL_STATUSES = [
+  "pending",
+  "approved",
+  "denied",
+  "issued",
+] as const;
+export type AgentApprovalStatus = (typeof AGENT_APPROVAL_STATUSES)[number];
+export const agentApprovalStatus = pgEnum(
+  "agent_approval_status",
+  AGENT_APPROVAL_STATUSES,
+);
+
+/**
+ * A connection request waiting on the owner: the /connect page shows
+ * `userCode`, and the owner types it in Settings → Agents to approve or deny
+ * it. Codes are unique for good. Once approved, the next poll from /connect
+ * creates the connection and issues the authorization code (`issued`).
+ */
+export const agentApprovals = pgTable("agent_approvals", {
+  id: id(),
+  /** Eight characters, stored without the dash (shown as KQ7M-3XHP). */
+  userCode: text().notNull().unique(),
+  oauthClientId: text().notNull(),
+  clientName: text().notNull(),
+  redirectHost: text().notNull(),
+  /** The client's authorization request, as verified from better-auth. */
+  authorizationQuery: text().notNull(),
+  status: agentApprovalStatus().notNull().default("pending"),
+  /** The name the owner gave the connection when approving. */
+  connectionName: text(),
+  connectionId: uuid().references(() => agentConnections.id, {
+    onDelete: "set null",
+  }),
+  createdAt: createdAt(),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+  decidedAt: timestamp({ withTimezone: true }),
+});
 
 /* --------------------------------------------------------------- projects */
 

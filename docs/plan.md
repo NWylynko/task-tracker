@@ -191,10 +191,13 @@ hand-rolled:
 **How it fits better-auth.** better-auth's OAuth provider handles the
 protocol: metadata, dynamic registration, PKCE, codes, tokens, rotation and
 revocation. There is a single owner user. The PIN approval is better-auth's
-login step: once a code is approved, `/connect` gets a short-lived session
-that is revoked as soon as the authorization code is issued, so every new
-connection needs a fresh PIN. `/mcp` checks tokens with the MCP SDK's
-`requireBearerAuth`, with `expectedResource` set.
+login step: once a code is approved, `/connect` asks the provider for the
+authorization code through a short-lived session that exists only on the
+server and expires with the code (the provider redeems a code only while
+its session lives), so every new connection needs a fresh PIN. Tokens carry
+the connection as their `referenceId` and are stored as SHA-256 hashes.
+`/mcp` checks tokens with the MCP SDK's `requireBearerAuth`, with
+`expectedResource` set.
 
 ### 4.3 Who may answer questions
 

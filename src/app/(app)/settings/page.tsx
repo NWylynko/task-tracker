@@ -2,10 +2,15 @@ import { PlusIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CreateProjectDialog } from "@/components/create-project-dialog";
+import {
+  AgentConnections,
+  ApproveAgent,
+} from "@/components/settings/agent-settings";
 import { LabelSettings } from "@/components/settings/label-settings";
 import { ProjectSettings } from "@/components/settings/project-settings";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { listConnections } from "@/server/auth/agents/connections";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { listLabels, listProjects } from "@/server/domain/queries";
@@ -16,6 +21,19 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-3 py-6 sm:px-6">
       <h1 className="text-lg font-semibold">Settings</h1>
+      <section
+        id="agents"
+        className="flex scroll-mt-4 flex-col gap-3"
+        aria-labelledby="settings-agents"
+      >
+        <h2 id="settings-agents" className="font-medium">
+          Agents
+        </h2>
+        <ApproveAgent />
+        <Suspense fallback={<Skeleton className="h-24 w-full" />}>
+          <Connections />
+        </Suspense>
+      </section>
       <section
         className="flex flex-col gap-3"
         aria-labelledby="settings-projects"
@@ -74,6 +92,20 @@ async function Labels() {
   return (
     <LabelSettings
       labels={labels.map(({ name, color, items }) => ({ name, color, items }))}
+    />
+  );
+}
+
+async function Connections() {
+  await getOwner();
+  const connections = await listConnections();
+  return (
+    <AgentConnections
+      connections={connections.map((connection) => ({
+        ...connection,
+        approvedAt: connection.approvedAt.toISOString(),
+        lastUsedAt: connection.lastUsedAt?.toISOString() ?? null,
+      }))}
     />
   );
 }
