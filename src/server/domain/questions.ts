@@ -92,6 +92,7 @@ export async function answerQuestion(
       .where(eq(questions.id, question.id));
     await recordActivity(ctx.tx, item.id, actor, "question_answered", {
       number: question.number,
+      answer: input.answer,
       ...(replacing ? { edited: true } : {}),
       ...(actor.kind === "agent" ? { relayed: true } : {}),
     });
