@@ -1,5 +1,6 @@
 "use client";
 
+import { useDroppable } from "@dnd-kit/core";
 import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
@@ -24,6 +25,7 @@ export function StageGroup({
   count,
   hidden,
   showAllHref,
+  drop,
   children,
 }: {
   status: ItemStatus;
@@ -31,14 +33,35 @@ export function StageGroup({
   count: number;
   hidden: number;
   showAllHref: string;
+  /**
+   * While a ticket is being dragged: whether it may be dropped here (the
+   * ticket's own stage is "source"). Null when nothing is being dragged.
+   */
+  drop: "source" | "allowed" | "refused" | null;
   children: ReactNode;
 }) {
   // Open while it has items, unless the user has toggled it.
   const [toggled, setOpen] = useState<boolean | null>(null);
   const open = toggled ?? count > 0;
+  // The whole section is the drop target, so a collapsed group still takes a
+  // drop on its header.
+  const { setNodeRef, isOver } = useDroppable({ id: status });
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
-      <section aria-label={STATUS_META[status].label} data-status={status}>
+      <section
+        ref={setNodeRef}
+        aria-label={STATUS_META[status].label}
+        data-status={status}
+        data-drop={drop ?? undefined}
+        data-over={isOver && drop !== null ? "" : undefined}
+        className={cn(
+          "transition-opacity",
+          drop === "refused" && "cursor-not-allowed opacity-50",
+          drop === "allowed" &&
+            isOver &&
+            "bg-primary/5 ring-2 ring-primary/60 ring-inset",
+        )}
+      >
         <div className="sticky top-12 z-10 flex items-center gap-2 border-b bg-muted/70 px-3 py-1.5 backdrop-blur sm:px-4">
           <CollapsibleTrigger className="flex items-center gap-2 text-sm font-medium">
             <ChevronRightIcon

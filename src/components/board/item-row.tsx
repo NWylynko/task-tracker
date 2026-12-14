@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ComponentProps, ReactNode } from "react";
 import {
   ClaimBadge,
   LabelPill,
@@ -9,20 +10,32 @@ import {
   TypeIcon,
   WorkChipView,
 } from "@/components/item-meta";
+import { cn } from "@/lib/utils";
 import type { ItemSummary } from "@/server/domain/queries";
 
 export function ItemRow({
   item,
   showStatus = false,
+  menu,
+  className,
+  ...props
 }: {
   item: ItemSummary;
   showStatus?: boolean;
-}) {
+  /** Row actions, shown at the end of the row above the link overlay. */
+  menu?: ReactNode;
+} & Omit<ComponentProps<"li">, "children">) {
   const prs = item.work.filter((chip) => chip.prNumber !== null);
   const chips =
     prs.length > 0 ? prs : item.work.filter((chip) => chip.state === "open");
   return (
-    <li className="group relative flex items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0 hover:bg-muted/50 sm:px-4">
+    <li
+      className={cn(
+        "group relative flex items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0 hover:bg-muted/50 sm:px-4",
+        className,
+      )}
+      {...props}
+    >
       <PriorityIcon priority={item.priority} />
       <span className="hidden w-[4.5rem] shrink-0 font-mono text-xs text-muted-foreground sm:inline">
         {item.key}
@@ -32,6 +45,7 @@ export function ItemRow({
       <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
         <Link
           href={`/${item.key}`}
+          draggable={false}
           className="truncate font-medium after:absolute after:inset-0"
         >
           <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground sm:hidden">
@@ -65,6 +79,7 @@ export function ItemRow({
           />
         </div>
       </div>
+      {menu ? <div className="relative z-10 shrink-0">{menu}</div> : null}
     </li>
   );
 }

@@ -4,8 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { FilterBar } from "@/components/board/filter-bar";
-import { ItemRow } from "@/components/board/item-row";
-import { StageGroup } from "@/components/board/stage-group";
+import { StageBoard } from "@/components/board/stage-board";
 import { CreateItemDialog } from "@/components/create-item-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +12,7 @@ import { loadBoardFilters } from "@/lib/board-filters";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { DomainError } from "@/server/domain/errors";
+import { allowedMoves } from "@/server/domain/pipeline";
 import {
   listLabels,
   listProjects,
@@ -41,7 +41,7 @@ async function Board({
   params,
   searchParams,
 }: Pick<PageProps<"/projects/[key]">, "params" | "searchParams">) {
-  await getOwner();
+  const owner = await getOwner();
   const { key } = await params;
   const filters = await loadBoardFilters(searchParams);
   const tx = db();
@@ -136,22 +136,27 @@ async function Board({
           No items match these filters.
         </p>
       ) : null}
-      <div>
-        {board.groups.map((group) => (
-          <StageGroup
-            key={group.status}
-            status={group.status}
-            meaning={group.meaning}
-            count={group.items.length}
-            hidden={group.hidden}
-            showAllHref={`?${showAll.toString()}`}
-          >
-            {group.items.map((item) => (
-              <ItemRow key={item.id} item={item} />
-            ))}
-          </StageGroup>
-        ))}
-      </div>
+      <StageBoard
+        showAllHref={`?${showAll.toString()}`}
+        groups={board.groups.map((group) => ({
+          status: group.status,
+          meaning: group.meaning,
+          hidden: group.hidden,
+          items: group.items.map((item) => ({
+            ...item,
+            moves: allowedMoves(
+              {
+                key: item.key,
+                status: item.status,
+                holdKind: item.hold?.kind ?? null,
+                claimedBy: item.claim?.agent ?? null,
+                openQuestions: item.openQuestions,
+              },
+              owner,
+            ),
+          })),
+        }))}
+      />
     </div>
   );
 }
