@@ -38,11 +38,20 @@ async function audit(page: Page, label: string, found: string[]) {
   }
 }
 
-async function settled(page: Page) {
+/**
+ * Waits until the page has finished streaming: live updates connected, the
+ * page's heading in, and (on wide screens) the sidebar's project list loaded.
+ */
+async function settled(page: Page, project: string) {
   await expect(page.getByTestId("live-status")).toHaveAttribute(
     "data-state",
     "live",
   );
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  if (await nav.isVisible()) {
+    await expect(nav.getByRole("link", { name: project })).toBeVisible();
+  }
 }
 
 test("every screen meets WCAG 2.2 AA, in light and dark", async ({
@@ -51,16 +60,19 @@ test("every screen meets WCAG 2.2 AA, in light and dark", async ({
 }) => {
   test.setTimeout(120_000);
   const key = uniqueKey("A");
+  const name = `Accessible ${key}`;
   const label = `a11y-${key.toLowerCase()}`;
+  // Branches are unique per repo, so a retry needs a repo of its own.
+  const repo = `acme/${key.toLowerCase()}`;
 
   // A project with tickets in every state, filled in by an agent.
   const agent = await signInAgent(browser, page, `a11y-${key.toLowerCase()}`);
   await callTool(agent, "manage_project", {
     action: "create",
     key,
-    name: `Accessible ${key}`,
+    name,
     description: "Every state a ticket can be in.",
-    repos: ["acme/app"],
+    repos: [repo],
   });
   await callTool(agent, "manage_labels", {
     action: "create",
@@ -111,9 +123,9 @@ test("every screen meets WCAG 2.2 AA, in light and dark", async ({
   await callTool(agent, "record_work", {
     key: base,
     agent: "builder",
-    repo: "acme/app",
+    repo,
     branch: "feat/queue",
-    pr: { number: 3, url: "https://github.com/acme/app/pull/3" },
+    pr: { number: 3, url: `https://github.com/${repo}/pull/3` },
   });
   await callTool(agent, "claim_item", {
     key: ticket,
@@ -123,11 +135,11 @@ test("every screen meets WCAG 2.2 AA, in light and dark", async ({
   await callTool(agent, "record_work", {
     key: ticket,
     agent: "builder",
-    repo: "acme/app",
+    repo,
     branch: "fix/retry",
     pr: {
       number: 4,
-      url: "https://github.com/acme/app/pull/4",
+      url: `https://github.com/${repo}/pull/4`,
       title: "Retry with backoff",
     },
     stackedOn: "#3",
@@ -135,7 +147,7 @@ test("every screen meets WCAG 2.2 AA, in light and dark", async ({
   await callTool(agent, "post_progress", {
     key: ticket,
     agent: "builder",
-    repo: "acme/app",
+    repo,
     branch: "fix/retry",
     body: "Backoff in place; CI running.",
   });
@@ -168,38 +180,41 @@ test("every screen meets WCAG 2.2 AA, in light and dark", async ({
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
 
     await page.goto("/");
-    await settled(page);
+    await settled(page, name);
     await audit(page, `${scheme} home`, found);
 
     await page.goto(`/projects/${key}`);
-    await settled(page);
+    await settled(page, name);
     await audit(page, `${scheme} board`, found);
 
     await page.goto(`/${ticket}`);
-    await settled(page);
+    await settled(page, name);
     await audit(page, `${scheme} item`, found);
 
     await page.goto(`/${questioned}`);
-    await settled(page);
+    await settled(page, name);
     await audit(page, `${scheme} item with a question`, found);
 
     await page.goto("/parked");
-    await settled(page);
+    await settled(page, name);
     await audit(page, `${scheme} parked`, found);
 
     await page.goto("/canceled");
-    await settled(page);
+    await settled(page, name);
     await audit(page, `${scheme} canceled`, found);
 
     await page.goto("/settings");
-    await settled(page);
+    await settled(page, name);
     await audit(page, `${scheme} settings`, found);
 
     await page.goto(`/${key}-999`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Not found" }),
+    ).toBeVisible();
     await audit(page, `${scheme} not found`, found);
 
     await page.goto(`/projects/${key}`);
-    await settled(page);
+    await settled(page, name);
     await page.getByRole("button", { name: "New item" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await audit(page, `${scheme} new item dialog`, found);
@@ -208,8 +223,9 @@ test("every screen meets WCAG 2.2 AA, in light and dark", async ({
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.type("webhook");
+    // Other tests' tickets can match too; wait for this one by its key.
     await expect(
-      page.getByRole("option", { name: /Retry failed webhook/ }),
+      page.getByRole("option", { name: new RegExp(`${ticket}\\b`) }),
     ).toBeVisible();
     await audit(page, `${scheme} command palette`, found);
     await page.keyboard.press("Escape");
@@ -219,10 +235,10 @@ test("every screen meets WCAG 2.2 AA, in light and dark", async ({
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto(`/projects/${key}`);
-  await settled(page);
+  await settled(page, name);
   await audit(page, "phone board", found);
   await page.goto(`/${ticket}`);
-  await settled(page);
+  await settled(page, name);
   await audit(page, "phone item", found);
 
   // The page an agent's browser shows, without Access.

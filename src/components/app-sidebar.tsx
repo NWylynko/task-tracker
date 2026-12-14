@@ -87,13 +87,14 @@ export function AppSidebar() {
               <SidebarMenu>
                 <Suspense
                   fallback={["w-3/4", "w-2/3", "w-1/2"].map((width) => (
-                    <div
+                    <li
                       key={width}
+                      aria-hidden
                       className="flex h-8 items-center gap-2 px-2"
                     >
                       <Skeleton className="size-5 rounded" />
                       <Skeleton className={`h-4 ${width}`} />
-                    </div>
+                    </li>
                   ))}
                 >
                   <ProjectLinks />

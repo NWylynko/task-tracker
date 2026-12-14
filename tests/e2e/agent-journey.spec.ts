@@ -75,6 +75,8 @@ test("an agent signs in with a PIN, works a ticket, and the open page follows al
 }) => {
   // The owner has a project with a ticket ready to work.
   const key = uniqueKey("J");
+  // Branches are unique per repo, so a retry needs a repo of its own.
+  const repo = `acme/${key.toLowerCase()}`;
   await createProject(page, key);
   const base = await createItem(page, "Base change for the stack", {
     start: "Todo",
@@ -126,9 +128,9 @@ test("an agent signs in with a PIN, works a ticket, and the open page follows al
   await call(client, "record_work", {
     key: base,
     agent: "builder",
-    repo: "acme/web",
+    repo,
     branch: "feat/base",
-    pr: { number: 7, url: "https://github.com/acme/web/pull/7" },
+    pr: { number: 7, url: `https://github.com/${repo}/pull/7` },
   });
 
   const claimed = await call(client, "claim_item", {
@@ -147,15 +149,15 @@ test("an agent signs in with a PIN, works a ticket, and the open page follows al
   await call(client, "record_work", {
     key: ticket,
     agent: "builder",
-    repo: "acme/web",
+    repo,
     branch: "feat/follow-up",
-    pr: { number: 8, url: "https://github.com/acme/web/pull/8" },
+    pr: { number: 8, url: `https://github.com/${repo}/pull/8` },
     stackedOn: "#7",
   });
   await call(client, "post_progress", {
     key: ticket,
     agent: "builder",
-    repo: "acme/web",
+    repo,
     branch: "feat/follow-up",
     body: "PR open; CI running.",
   });
@@ -173,10 +175,10 @@ test("an agent signs in with a PIN, works a ticket, and the open page follows al
     "PR open; CI running.",
   );
   const work = page.getByRole("region", { name: "Branches and PRs" });
-  await expect(work.getByRole("link", { name: "acme/web#8" })).toBeVisible();
-  await expect(work).toContainText("Stacked on acme/web#7");
+  await expect(work.getByRole("link", { name: `${repo}#8` })).toBeVisible();
+  await expect(work).toContainText(`Stacked on ${repo}#7`);
   await expect(page.getByRole("list", { name: "History" })).toContainText(
-    "builder recorded acme/web#8 stacked on acme/web#7",
+    `builder recorded ${repo}#8 stacked on ${repo}#7`,
   );
 
   await client.close();
