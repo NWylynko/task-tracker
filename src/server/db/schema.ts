@@ -266,6 +266,36 @@ export const itemRelations = pgTable(
   ],
 );
 
+/* --------------------------------------------------------- external links */
+
+/**
+ * Links from an item to things outside the tracker (a Linear ticket, a
+ * GitHub issue, a doc). https only; one row per (item, url). Searchable at
+ * weight C, with URL punctuation split into words so "TASK-260" matches.
+ */
+export const itemLinks = pgTable(
+  "item_links",
+  {
+    id: id(),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    url: text().notNull(),
+    title: text(),
+    addedByKind: actorKind().notNull(),
+    addedByName: text().notNull(),
+    createdAt: createdAt(),
+    search: tsvector().generatedAlwaysAs(
+      sql`setweight(to_tsvector('simple', regexp_replace(coalesce("url", ''), '[^[:alnum:]]+', ' ', 'g') || ' ' || coalesce("title", '')), 'C')`,
+    ),
+  },
+  (t) => [
+    uniqueIndex().on(t.itemId, t.url),
+    index("item_links_search_idx").using("gin", t.search),
+    check("item_links_https", sql`${t.url} like 'https://%'`),
+  ],
+);
+
 /* -------------------------------------------------------------- questions */
 
 export const questions = pgTable(

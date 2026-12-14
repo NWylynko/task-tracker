@@ -33,6 +33,23 @@ function KeyLink({ value }: { value: unknown }) {
   );
 }
 
+/** A link's URL from history data; only https URLs become links. */
+function ExternalUrl({ value, title }: { value: unknown; title?: unknown }) {
+  const url = str(value);
+  const label = str(title) || url;
+  if (!url.startsWith("https://")) return <span>{label}</span>;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="font-medium text-foreground hover:underline"
+    >
+      {label}
+    </a>
+  );
+}
+
 function Note({ value }: { value: unknown }) {
   const text = str(value);
   return text ? <span className="text-foreground/80">: {text}</span> : null;
@@ -169,6 +186,19 @@ export function describeActivity(
         <>
           withdrew Q{str(data.number)}
           <Note value={data.reason} />
+        </>
+      );
+    case "link_added":
+      return (
+        <>
+          {data.retitled ? "retitled the link" : "linked"}{" "}
+          <ExternalUrl value={data.url} title={data.title} />
+        </>
+      );
+    case "link_removed":
+      return (
+        <>
+          removed the link <ExternalUrl value={data.url} />
         </>
       );
     case "relation_added":

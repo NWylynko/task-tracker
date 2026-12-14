@@ -220,6 +220,25 @@ describe("MCP tool outputs (TT-5)", () => {
       agent: "fixer",
       body: "Unattached update.",
     });
+    // External links (TT-17), with and without a title; re-adding is a no-op.
+    const LINEAR = "https://linear.app/acme/issue/TASK-260/full-ticket";
+    expect(
+      await ok("add_link", {
+        key: "OUT-1",
+        agent: "fixer",
+        url: LINEAR,
+        title: "TASK-260",
+      }),
+    ).toEqual({ key: "OUT-1", url: LINEAR, title: "TASK-260", changed: true });
+    expect(
+      (await ok("add_link", { key: "OUT-1", agent: "fixer", url: LINEAR }))
+        .changed,
+    ).toBe(false);
+    await ok("add_link", {
+      key: "OUT-1",
+      agent: "fixer",
+      url: "https://github.com/acme/api/issues/3",
+    });
     await ok("move_item", { key: "OUT-1", agent: "fixer", to: "in_pr" });
 
     // A sub-item with a claim that has gone stale.
@@ -263,6 +282,21 @@ describe("MCP tool outputs (TT-5)", () => {
       withdrawnBy: "triager",
     });
     expect(item.workRecords).toHaveLength(2);
+    expect(item.links).toEqual([
+      expect.objectContaining({
+        url: LINEAR,
+        title: "TASK-260",
+        addedBy: "fixer",
+      }),
+      expect.objectContaining({
+        url: "https://github.com/acme/api/issues/3",
+        title: null,
+      }),
+    ]);
+    const byLink = await ok("search_items", { query: "TASK-260" });
+    expect((byLink.items as { key: string }[]).map((i) => i.key)).toEqual([
+      "OUT-1",
+    ]);
     expect(item.relations).toHaveLength(4);
     expect(item.children).toHaveLength(2);
     expect(item.latestProgress).not.toBeNull();
@@ -311,6 +345,11 @@ describe("MCP tool outputs (TT-5)", () => {
     // The rest of the write tools, still on the full ticket.
     await ok("unlink_items", { from: "OUT-6", to: "OUT-1", kind: "duplicate" });
     await ok("lift_hold", { key: "OUT-5" });
+    await ok("remove_link", {
+      key: "OUT-1",
+      agent: "fixer",
+      url: "https://github.com/acme/api/issues/3",
+    });
     await ok("release_item", {
       key: "OUT-3",
       agent: "owner-relay",

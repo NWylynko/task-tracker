@@ -17,6 +17,8 @@ export type ActivityKind =
   | "question_withdrawn"
   | "relation_added"
   | "relation_removed"
+  | "link_added"
+  | "link_removed"
   | "work_recorded"
   | "work_updated";
 

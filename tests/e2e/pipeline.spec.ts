@@ -117,3 +117,38 @@ test("an in-progress ticket nobody has claimed says so", async ({ page }) => {
     .filter({ hasText: "Imported mid-flight" });
   await expect(row).toContainText("unclaimed");
 });
+
+test("external links open in a new tab and can be removed", async ({
+  page,
+}) => {
+  const key = uniqueKey();
+  await createProject(page, key);
+  const itemKey = await createItem(page, "Came from Linear");
+  await page.goto(`/${itemKey}`);
+
+  const url = "https://linear.app/acme/issue/TASK-260/came-from-linear";
+  await page.getByRole("button", { name: "Add link" }).click();
+  const form = page.getByRole("form", { name: "Add a link" });
+  await form.getByLabel("Link URL").fill(url);
+  await form.getByLabel("Link title").fill("TASK-260 in Linear");
+  await form.getByRole("button", { name: "Add" }).click();
+
+  const links = page.getByRole("list", { name: "External links" });
+  const link = links.getByRole("link", { name: "TASK-260 in Linear" });
+  await expect(link).toHaveAttribute("href", url);
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(links.getByRole("img", { name: "Linear" })).toBeVisible();
+
+  // Searching by the Linear key finds the ticket.
+  await page.goto(`/projects/${key}?q=TASK-260`);
+  await expect(
+    page.getByRole("link", { name: "Came from Linear" }),
+  ).toBeVisible();
+
+  await page.goto(`/${itemKey}`);
+  await page
+    .getByRole("button", { name: "Remove link TASK-260 in Linear" })
+    .click();
+  await expect(page.getByText("No external links.")).toBeVisible();
+});
