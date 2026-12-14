@@ -1,0 +1,1172 @@
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  max,
+  ne,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { Executor } from "@/server/db/client";
+import {
+  activity,
+  agentConnections,
+  comments,
+  itemLabels,
+  itemRelations,
+  items,
+  labels,
+  projects,
+  questions,
+  workRecords,
+  type ActorKind,
+  type CommentKind,
+  type HoldKind,
+  type ItemPriority,
+  type ItemStatus,
+  type ItemType,
+  type LabelColor,
+  type RelationKind,
+  type WorkState,
+} from "@/server/db/schema";
+import { env } from "@/server/env";
+import type { Actor } from "./actor";
+import { notFound } from "./errors";
+import { itemFiltersSchema, type ItemFilters } from "./inputs";
+import { formatKey, isItemKey, parseItemKey } from "./keys";
+import { parseInput } from "./mutation";
+import { allowedMoves, STAGES, type AllowedMove } from "./pipeline";
+import { workRef } from "./work";
+
+/* ------------------------------------------------------------------ types */
+
+export type ClaimInfo = {
+  agent: string;
+  at: Date;
+  connectionName: string | null;
+  lastActiveAt: Date;
+  stale: boolean;
+};
+
+export type HoldInfo = {
+  kind: HoldKind;
+  reason: string;
+  at: Date | null;
+  by: string | null;
+};
+
+export type WorkChip = {
+  ref: string;
+  repo: string;
+  branch: string;
+  prNumber: number | null;
+  prUrl: string | null;
+  state: WorkState;
+};
+
+export type ItemSummary = {
+  id: string;
+  key: string;
+  projectKey: string;
+  number: number;
+  title: string;
+  type: ItemType;
+  priority: ItemPriority;
+  status: ItemStatus;
+  hold: HoldInfo | null;
+  claim: ClaimInfo | null;
+  labels: { name: string; color: LabelColor }[];
+  openQuestions: number;
+  parentKey: string | null;
+  subItems: { total: number; live: number };
+  work: WorkChip[];
+  createdAt: Date;
+  updatedAt: Date;
+  statusChangedAt: Date;
+};
+
+export type QuestionView = {
+  number: number;
+  body: string;
+  askedBy: string;
+  askedByKind: ActorKind;
+  askedAt: Date;
+  answer: string | null;
+  answeredBy: string | null;
+  answeredAt: Date | null;
+  withdrawnReason: string | null;
+  withdrawnBy: string | null;
+  withdrawnAt: Date | null;
+  state: "open" | "answered" | "withdrawn";
+};
+
+export type CommentView = {
+  id: string;
+  kind: CommentKind;
+  body: string;
+  author: string;
+  authorKind: ActorKind;
+  workRef: string | null;
+  createdAt: Date;
+  editedAt: Date | null;
+};
+
+export type RelationView = {
+  kind: RelationKind;
+  /** outgoing: this item blocks/duplicates the other. */
+  direction: "outgoing" | "incoming";
+  item: {
+    key: string;
+    title: string;
+    status: ItemStatus;
+    holdKind: HoldKind | null;
+  };
+};
+
+export type WorkRecordView = WorkChip & {
+  id: string;
+  prTitle: string | null;
+  stackedOn: { ref: string; itemKey: string; state: WorkState } | null;
+  stackedBy: { ref: string; itemKey: string; state: WorkState }[];
+  latestProgress: CommentView | null;
+  updatedAt: Date;
+};
+
+export type ItemDetail = ItemSummary & {
+  url: string;
+  description: string;
+  revision: number;
+  createdBy: string;
+  parent: { key: string; title: string; status: ItemStatus } | null;
+  children: ItemSummary[];
+  relations: RelationView[];
+  blockedBy: { key: string; title: string; status: ItemStatus }[];
+  questions: QuestionView[];
+  workRecords: WorkRecordView[];
+  latestProgress: CommentView | null;
+  progressCount: number;
+  allowedMoves: AllowedMove[];
+};
+
+/* ---------------------------------------------------------------- helpers */
+
+export function itemUrl(key: string): string {
+  return `${env().PUBLIC_URL}/${key}`;
+}
+
+function escapeLike(value: string) {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+const PRIORITY_ORDER = sql`array_position(array['urgent','high','medium','low','none']::item_priority[], ${items.priority})`;
+
+const baseItemColumns = {
+  id: items.id,
+  number: items.number,
+  projectKey: projects.key,
+  title: items.title,
+  type: items.type,
+  priority: items.priority,
+  status: items.status,
+  holdKind: items.holdKind,
+  holdReason: items.holdReason,
+  heldAt: items.heldAt,
+  heldByName: items.heldByName,
+  claimedBy: items.claimedBy,
+  claimedAt: items.claimedAt,
+  claimConnectionId: items.claimConnectionId,
+  parentId: items.parentId,
+  createdAt: items.createdAt,
+  updatedAt: items.updatedAt,
+  statusChangedAt: items.statusChangedAt,
+};
+
+type BaseRow = {
+  id: string;
+  number: number;
+  projectKey: string;
+  title: string;
+  type: ItemType;
+  priority: ItemPriority;
+  status: ItemStatus;
+  holdKind: HoldKind | null;
+  holdReason: string | null;
+  heldAt: Date | null;
+  heldByName: string | null;
+  claimedBy: string | null;
+  claimedAt: Date | null;
+  claimConnectionId: string | null;
+  parentId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  statusChangedAt: Date;
+};
+
+/** Loads labels, questions, work, sub-items and claim activity for rows. */
+async function summarize(
+  tx: Executor,
+  rows: BaseRow[],
+): Promise<ItemSummary[]> {
+  if (rows.length === 0) return [];
+  const ids = rows.map((row) => row.id);
+
+  const [
+    labelRows,
+    questionRows,
+    workRows,
+    childRows,
+    parentRows,
+    activityRows,
+    commentRows,
+    connectionRows,
+  ] = await Promise.all([
+    tx
+      .select({
+        itemId: itemLabels.itemId,
+        name: labels.name,
+        color: labels.color,
+      })
+      .from(itemLabels)
+      .innerJoin(labels, eq(itemLabels.labelId, labels.id))
+      .where(inArray(itemLabels.itemId, ids))
+      .orderBy(labels.name),
+    tx
+      .select({ itemId: questions.itemId, value: count() })
+      .from(questions)
+      .where(
+        and(
+          inArray(questions.itemId, ids),
+          isNull(questions.answer),
+          isNull(questions.withdrawnAt),
+        ),
+      )
+      .groupBy(questions.itemId),
+    tx
+      .select()
+      .from(workRecords)
+      .where(inArray(workRecords.itemId, ids))
+      .orderBy(asc(workRecords.createdAt)),
+    tx
+      .select({
+        parentId: items.parentId,
+        total: count(),
+        live: sql<number>`count(*) filter (where ${items.status} = 'live')`.mapWith(
+          Number,
+        ),
+      })
+      .from(items)
+      .where(and(inArray(items.parentId, ids), isNull(items.holdKind)))
+      .groupBy(items.parentId),
+    (() => {
+      const parentIds = [
+        ...new Set(rows.flatMap((row) => (row.parentId ? [row.parentId] : []))),
+      ];
+      return parentIds.length === 0
+        ? Promise.resolve([])
+        : tx
+            .select({
+              id: items.id,
+              number: items.number,
+              projectKey: projects.key,
+            })
+            .from(items)
+            .innerJoin(projects, eq(items.projectId, projects.id))
+            .where(inArray(items.id, parentIds));
+    })(),
+    tx
+      .select({
+        itemId: activity.itemId,
+        name: activity.actorName,
+        last: max(activity.createdAt),
+      })
+      .from(activity)
+      .where(
+        and(inArray(activity.itemId, ids), eq(activity.actorKind, "agent")),
+      )
+      .groupBy(activity.itemId, activity.actorName),
+    tx
+      .select({
+        itemId: comments.itemId,
+        name: comments.authorName,
+        last: max(comments.createdAt),
+      })
+      .from(comments)
+      .where(
+        and(inArray(comments.itemId, ids), eq(comments.authorKind, "agent")),
+      )
+      .groupBy(comments.itemId, comments.authorName),
+    (() => {
+      const connectionIds = [
+        ...new Set(
+          rows.flatMap((row) =>
+            row.claimConnectionId ? [row.claimConnectionId] : [],
+          ),
+        ),
+      ];
+      return connectionIds.length === 0
+        ? Promise.resolve([])
+        : tx
+            .select({ id: agentConnections.id, name: agentConnections.name })
+            .from(agentConnections)
+            .where(inArray(agentConnections.id, connectionIds));
+    })(),
+  ]);
+
+  const group = <T extends { itemId: string }>(list: T[]) => {
+    const map = new Map<string, T[]>();
+    for (const entry of list)
+      map.set(entry.itemId, [...(map.get(entry.itemId) ?? []), entry]);
+    return map;
+  };
+  const labelsByItem = group(labelRows);
+  const openByItem = new Map(
+    questionRows.map((row) => [row.itemId, row.value]),
+  );
+  const workByItem = group(workRows);
+  const childrenByParent = new Map(
+    childRows.flatMap((row) =>
+      row.parentId ? [[row.parentId, row] as const] : [],
+    ),
+  );
+  const parentKeys = new Map(
+    parentRows.map((row) => [row.id, formatKey(row.projectKey, row.number)]),
+  );
+  const lastActive = new Map<string, Date>();
+  for (const row of [...activityRows, ...commentRows]) {
+    if (!row.last) continue;
+    const key = `${row.itemId}\u0000${row.name}`;
+    const previous = lastActive.get(key);
+    if (!previous || previous < row.last) lastActive.set(key, row.last);
+  }
+  const connectionNames = new Map(
+    connectionRows.map((row) => [row.id, row.name]),
+  );
+  const staleMs = env().CLAIM_STALE_HOURS * 3_600_000;
+  const now = Date.now();
+
+  return rows.map((row) => {
+    let claim: ClaimInfo | null = null;
+    if (row.claimedBy && row.claimedAt) {
+      const activeAt = lastActive.get(`${row.id}\u0000${row.claimedBy}`);
+      const lastActiveAt =
+        activeAt && activeAt > row.claimedAt ? activeAt : row.claimedAt;
+      claim = {
+        agent: row.claimedBy,
+        at: row.claimedAt,
+        connectionName: row.claimConnectionId
+          ? (connectionNames.get(row.claimConnectionId) ?? null)
+          : null,
+        lastActiveAt,
+        stale: now - lastActiveAt.getTime() > staleMs,
+      };
+    }
+    const children = childrenByParent.get(row.id);
+    return {
+      id: row.id,
+      key: formatKey(row.projectKey, row.number),
+      projectKey: row.projectKey,
+      number: row.number,
+      title: row.title,
+      type: row.type,
+      priority: row.priority,
+      status: row.status,
+      hold:
+        row.holdKind && row.holdReason !== null
+          ? {
+              kind: row.holdKind,
+              reason: row.holdReason,
+              at: row.heldAt,
+              by: row.heldByName,
+            }
+          : null,
+      claim,
+      labels: (labelsByItem.get(row.id) ?? []).map(({ name, color }) => ({
+        name,
+        color,
+      })),
+      openQuestions: openByItem.get(row.id) ?? 0,
+      parentKey: row.parentId ? (parentKeys.get(row.parentId) ?? null) : null,
+      subItems: { total: children?.total ?? 0, live: children?.live ?? 0 },
+      work: (workByItem.get(row.id) ?? []).map((record) => ({
+        ref: workRef(record),
+        repo: record.repo,
+        branch: record.branch,
+        prNumber: record.prNumber,
+        prUrl: record.prUrl,
+        state: record.state,
+      })),
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      statusChangedAt: row.statusChangedAt,
+    };
+  });
+}
+
+/** Builds WHERE conditions for item filters. */
+function filterConditions(filters: ItemFilters): SQL[] {
+  const conditions: SQL[] = [];
+  if (filters.project) conditions.push(eq(projects.key, filters.project));
+  if (filters.status?.length)
+    conditions.push(inArray(items.status, filters.status));
+  if (filters.type?.length) conditions.push(inArray(items.type, filters.type));
+  if (filters.priority?.length)
+    conditions.push(inArray(items.priority, filters.priority));
+  if (filters.claimedBy)
+    conditions.push(eq(items.claimedBy, filters.claimedBy));
+  if (filters.claimed === true) conditions.push(isNotNull(items.claimedBy));
+  if (filters.claimed === false) conditions.push(isNull(items.claimedBy));
+  const held = filters.held ?? "exclude";
+  if (held === "exclude") conditions.push(isNull(items.holdKind));
+  if (held === "only") conditions.push(isNotNull(items.holdKind));
+  if (filters.labels?.length) {
+    const wanted = filters.labels.map((name) => name.toLowerCase());
+    conditions.push(
+      sql`exists (select 1 from ${itemLabels} join ${labels} on ${labels.id} = ${itemLabels.labelId}
+        where ${itemLabels.itemId} = ${items.id} and lower(${labels.name}) in ${wanted})`,
+    );
+  }
+  const openQuestion = sql`exists (select 1 from ${questions} where ${questions.itemId} = ${items.id}
+    and ${questions.answer} is null and ${questions.withdrawnAt} is null)`;
+  if (filters.hasOpenQuestions === true) conditions.push(openQuestion);
+  if (filters.hasOpenQuestions === false)
+    conditions.push(sql`not ${openQuestion}`);
+  if (filters.parent) {
+    const { projectKey, number } = parseItemKey(filters.parent);
+    const parent = alias(items, "parent_item");
+    const parentProject = alias(projects, "parent_project");
+    conditions.push(
+      sql`${items.parentId} = (select ${parent.id} from ${parent}
+        join ${parentProject} on ${parentProject.id} = ${parent.projectId}
+        where ${parentProject.key} = ${projectKey} and ${parent.number} = ${number})`,
+    );
+  }
+  return conditions;
+}
+
+function textMatch(query: string) {
+  const tsquery = sql`websearch_to_tsquery('english', ${query})`;
+  const like = `%${escapeLike(query)}%`;
+  const conditions: SQL[] = [
+    sql`${items.search} @@ ${tsquery}`,
+    sql`${items.title} ilike ${like}`,
+    sql`exists (select 1 from ${comments} where ${comments.itemId} = ${items.id}
+      and ${comments.deletedAt} is null and ${comments.search} @@ ${tsquery})`,
+    sql`exists (select 1 from ${questions} where ${questions.itemId} = ${items.id}
+      and ${questions.search} @@ ${tsquery})`,
+  ];
+  let exactKey: SQL = sql`false`;
+  if (isItemKey(query)) {
+    const { projectKey, number } = parseItemKey(query);
+    exactKey = sql`(${projects.key} = ${projectKey} and ${items.number} = ${number})`;
+    conditions.push(exactKey);
+  } else if (/^\d{1,9}$/.test(query)) {
+    exactKey = sql`${items.number} = ${Number(query)}`;
+    conditions.push(exactKey);
+  }
+  const rank = sql<number>`(case when ${exactKey} then 100 else 0 end)
+    + (case when ${items.title} ilike ${like} then 1 else 0 end)
+    + ts_rank(${items.search}, ${tsquery})`;
+  return { condition: or(...conditions) ?? sql`true`, rank };
+}
+
+/* ----------------------------------------------------------------- search */
+
+export type SearchOptions = { limit?: number; offset?: number };
+
+export async function searchItems(
+  tx: Executor,
+  rawFilters: unknown,
+  options: SearchOptions = {},
+): Promise<{ items: ItemSummary[]; total: number; nextOffset: number | null }> {
+  const filters = parseInput(itemFiltersSchema, rawFilters);
+  const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
+  const offset = Math.max(options.offset ?? 0, 0);
+  const conditions = filterConditions(filters);
+  let rank: SQL<number> | undefined;
+  if (filters.query) {
+    const match = textMatch(filters.query);
+    conditions.push(match.condition);
+    rank = match.rank;
+  }
+  const where = and(...conditions);
+  const [totalRow] = await tx
+    .select({ value: count() })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(where);
+  const rows = await tx
+    .select(baseItemColumns)
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(where)
+    .orderBy(
+      ...(rank ? [desc(rank)] : []),
+      asc(PRIORITY_ORDER),
+      desc(items.updatedAt),
+    )
+    .limit(limit)
+    .offset(offset);
+  const total = totalRow?.value ?? 0;
+  return {
+    items: await summarize(tx, rows),
+    total,
+    nextOffset: offset + rows.length < total ? offset + rows.length : null,
+  };
+}
+
+/* ------------------------------------------------------------------ board */
+
+export type BoardGroup = {
+  status: ItemStatus;
+  label: string;
+  meaning: string;
+  items: ItemSummary[];
+  /** Live items older than the window, not included in `items`. */
+  hidden: number;
+};
+
+export type ProjectView = {
+  key: string;
+  name: string;
+  description: string;
+  repos: string[];
+  archived: boolean;
+};
+
+/** A project's items grouped by stage, held items excluded. */
+export async function projectBoard(
+  tx: Executor,
+  projectKey: string,
+  rawFilters: unknown = {},
+  options: { liveWithinDays?: number | null } = {},
+): Promise<{
+  project: ProjectView;
+  groups: BoardGroup[];
+  held: Record<HoldKind, number>;
+}> {
+  const project = await getProject(tx, projectKey);
+  const filters = parseInput(itemFiltersSchema, rawFilters);
+  const conditions = filterConditions({
+    ...filters,
+    project: project.key,
+    held: "exclude",
+  });
+  let rank: SQL<number> | undefined;
+  if (filters.query) {
+    const match = textMatch(filters.query);
+    conditions.push(match.condition);
+    rank = match.rank;
+  }
+  const liveWithinDays =
+    options.liveWithinDays === undefined ? 14 : options.liveWithinDays;
+  const cutoff =
+    liveWithinDays === null
+      ? null
+      : new Date(Date.now() - liveWithinDays * 86_400_000);
+  const visible = cutoff
+    ? or(ne(items.status, "live"), gte(items.statusChangedAt, cutoff))
+    : undefined;
+  const rows = await tx
+    .select(baseItemColumns)
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(and(...conditions, ...(visible ? [visible] : [])))
+    .orderBy(
+      ...(rank ? [desc(rank)] : []),
+      asc(PRIORITY_ORDER),
+      desc(items.updatedAt),
+    );
+  let hidden = 0;
+  if (cutoff) {
+    const [row] = await tx
+      .select({ value: count() })
+      .from(items)
+      .innerJoin(projects, eq(items.projectId, projects.id))
+      .where(
+        and(
+          ...conditions,
+          eq(items.status, "live"),
+          lt(items.statusChangedAt, cutoff),
+        ),
+      );
+    hidden = row?.value ?? 0;
+  }
+  const summaries = await summarize(tx, rows);
+  const heldRows = await tx
+    .select({ kind: items.holdKind, value: count() })
+    .from(items)
+    .where(and(eq(items.projectId, project.id), isNotNull(items.holdKind)))
+    .groupBy(items.holdKind);
+  const held: Record<HoldKind, number> = { parked: 0, canceled: 0 };
+  for (const row of heldRows) if (row.kind) held[row.kind] = row.value;
+  return {
+    project: {
+      key: project.key,
+      name: project.name,
+      description: project.description,
+      repos: project.repos,
+      archived: project.archivedAt !== null,
+    },
+    groups: STAGES.map((stage) => ({
+      status: stage.status,
+      label: stage.label,
+      meaning: stage.meaning,
+      items: summaries.filter((item) => item.status === stage.status),
+      hidden: stage.status === "live" ? hidden : 0,
+    })),
+    held,
+  };
+}
+
+/* --------------------------------------------------------------- projects */
+
+export async function getProject(tx: Executor, projectKey: string) {
+  const key = projectKey.trim().toUpperCase();
+  const [project] = await tx
+    .select()
+    .from(projects)
+    .where(eq(projects.key, key));
+  if (!project)
+    throw notFound(`Project ${key}`, "List projects with list_projects.");
+  return project;
+}
+
+export type ProjectSummary = ProjectView & {
+  counts: Record<ItemStatus, number>;
+  held: number;
+  openQuestions: number;
+};
+
+export async function listProjects(
+  tx: Executor,
+  options: { includeArchived?: boolean } = {},
+): Promise<ProjectSummary[]> {
+  const rows = await tx
+    .select()
+    .from(projects)
+    .where(options.includeArchived ? undefined : isNull(projects.archivedAt))
+    .orderBy(projects.key);
+  if (rows.length === 0) return [];
+  const counts = await tx
+    .select({
+      projectId: items.projectId,
+      status: items.status,
+      value: count(),
+    })
+    .from(items)
+    .where(isNull(items.holdKind))
+    .groupBy(items.projectId, items.status);
+  const held = await tx
+    .select({ projectId: items.projectId, value: count() })
+    .from(items)
+    .where(isNotNull(items.holdKind))
+    .groupBy(items.projectId);
+  const open = await tx
+    .select({ projectId: items.projectId, value: count() })
+    .from(questions)
+    .innerJoin(items, eq(questions.itemId, items.id))
+    .where(
+      and(
+        isNull(questions.answer),
+        isNull(questions.withdrawnAt),
+        isNull(items.holdKind),
+      ),
+    )
+    .groupBy(items.projectId);
+  return rows.map((project) => {
+    const byStatus = Object.fromEntries(
+      STAGES.map((stage) => [stage.status, 0]),
+    ) as Record<ItemStatus, number>;
+    for (const row of counts)
+      if (row.projectId === project.id) byStatus[row.status] = row.value;
+    return {
+      key: project.key,
+      name: project.name,
+      description: project.description,
+      repos: project.repos,
+      archived: project.archivedAt !== null,
+      counts: byStatus,
+      held: held.find((row) => row.projectId === project.id)?.value ?? 0,
+      openQuestions:
+        open.find((row) => row.projectId === project.id)?.value ?? 0,
+    };
+  });
+}
+
+/* ----------------------------------------------------------------- detail */
+
+function toCommentView(
+  row: typeof comments.$inferSelect,
+  refs: Map<string, string>,
+): CommentView {
+  return {
+    id: row.id,
+    kind: row.kind,
+    body: row.body,
+    author: row.authorName,
+    authorKind: row.authorKind,
+    workRef: row.workRecordId ? (refs.get(row.workRecordId) ?? null) : null,
+    createdAt: row.createdAt,
+    editedAt: row.editedAt,
+  };
+}
+
+export async function getItemDetail(
+  tx: Executor,
+  rawKey: string,
+  actor: Actor,
+): Promise<ItemDetail> {
+  const { projectKey, number, key } = parseItemKey(rawKey);
+  const [row] = await tx
+    .select({
+      ...baseItemColumns,
+      description: items.description,
+      revision: items.revision,
+      createdByName: items.createdByName,
+    })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(and(eq(projects.key, projectKey), eq(items.number, number)));
+  if (!row)
+    throw notFound(
+      `Item ${key}`,
+      "Check the key, or find items with search_items.",
+    );
+  const [summary] = await summarize(tx, [row]);
+  if (!summary) throw notFound(`Item ${key}`);
+
+  const childRows = await tx
+    .select(baseItemColumns)
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(eq(items.parentId, row.id))
+    .orderBy(asc(items.number));
+
+  const other = alias(items, "other_item");
+  const otherProject = alias(projects, "other_project");
+  const relationRows = await tx
+    .select({
+      kind: itemRelations.kind,
+      fromItemId: itemRelations.fromItemId,
+      otherNumber: other.number,
+      otherProjectKey: otherProject.key,
+      otherTitle: other.title,
+      otherStatus: other.status,
+      otherHold: other.holdKind,
+    })
+    .from(itemRelations)
+    .innerJoin(
+      other,
+      sql`${other.id} = case when ${itemRelations.fromItemId} = ${row.id} then ${itemRelations.toItemId} else ${itemRelations.fromItemId} end`,
+    )
+    .innerJoin(otherProject, eq(other.projectId, otherProject.id))
+    .where(
+      or(
+        eq(itemRelations.fromItemId, row.id),
+        eq(itemRelations.toItemId, row.id),
+      ),
+    )
+    .orderBy(itemRelations.createdAt);
+  const relations: RelationView[] = relationRows.map((relation) => ({
+    kind: relation.kind,
+    direction: relation.fromItemId === row.id ? "outgoing" : "incoming",
+    item: {
+      key: formatKey(relation.otherProjectKey, relation.otherNumber),
+      title: relation.otherTitle,
+      status: relation.otherStatus,
+      holdKind: relation.otherHold,
+    },
+  }));
+
+  let parent: ItemDetail["parent"] = null;
+  if (row.parentId) {
+    const [parentRow] = await tx
+      .select({
+        number: items.number,
+        title: items.title,
+        status: items.status,
+        projectKey: projects.key,
+      })
+      .from(items)
+      .innerJoin(projects, eq(items.projectId, projects.id))
+      .where(eq(items.id, row.parentId));
+    if (parentRow) {
+      parent = {
+        key: formatKey(parentRow.projectKey, parentRow.number),
+        title: parentRow.title,
+        status: parentRow.status,
+      };
+    }
+  }
+
+  const questionRows = await tx
+    .select()
+    .from(questions)
+    .where(eq(questions.itemId, row.id))
+    .orderBy(asc(questions.number));
+
+  const records = await tx
+    .select()
+    .from(workRecords)
+    .where(eq(workRecords.itemId, row.id))
+    .orderBy(asc(workRecords.createdAt));
+  const recordIds = records.map((record) => record.id);
+  const baseIds = records.flatMap((record) =>
+    record.stackedOnId ? [record.stackedOnId] : [],
+  );
+  const linked =
+    recordIds.length + baseIds.length === 0
+      ? []
+      : await tx
+          .select({
+            id: workRecords.id,
+            repo: workRecords.repo,
+            branch: workRecords.branch,
+            prNumber: workRecords.prNumber,
+            state: workRecords.state,
+            stackedOnId: workRecords.stackedOnId,
+            itemNumber: items.number,
+            projectKey: projects.key,
+          })
+          .from(workRecords)
+          .innerJoin(items, eq(workRecords.itemId, items.id))
+          .innerJoin(projects, eq(items.projectId, projects.id))
+          .where(
+            or(
+              ...(baseIds.length ? [inArray(workRecords.id, baseIds)] : []),
+              ...(recordIds.length
+                ? [inArray(workRecords.stackedOnId, recordIds)]
+                : []),
+            ),
+          );
+  const refs = new Map(records.map((record) => [record.id, workRef(record)]));
+
+  const progressRows = await tx
+    .select()
+    .from(comments)
+    .where(
+      and(
+        eq(comments.itemId, row.id),
+        eq(comments.kind, "progress"),
+        isNull(comments.deletedAt),
+      ),
+    )
+    .orderBy(desc(comments.createdAt));
+  const progress = progressRows.map((comment) => toCommentView(comment, refs));
+
+  const workViews: WorkRecordView[] = records.map((record) => {
+    const base = record.stackedOnId
+      ? linked.find((entry) => entry.id === record.stackedOnId)
+      : undefined;
+    return {
+      id: record.id,
+      ref: workRef(record),
+      repo: record.repo,
+      branch: record.branch,
+      prNumber: record.prNumber,
+      prUrl: record.prUrl,
+      prTitle: record.prTitle,
+      state: record.state,
+      stackedOn: base
+        ? {
+            ref: workRef(base),
+            itemKey: formatKey(base.projectKey, base.itemNumber),
+            state: base.state,
+          }
+        : null,
+      stackedBy: linked
+        .filter((entry) => entry.stackedOnId === record.id)
+        .map((entry) => ({
+          ref: workRef(entry),
+          itemKey: formatKey(entry.projectKey, entry.itemNumber),
+          state: entry.state,
+        })),
+      latestProgress:
+        progress.find((comment) => comment.workRef === workRef(record)) ?? null,
+      updatedAt: record.updatedAt,
+    };
+  });
+
+  const blockedBy = relations
+    .filter(
+      (relation) =>
+        relation.kind === "blocks" &&
+        relation.direction === "incoming" &&
+        relation.item.status !== "live" &&
+        relation.item.holdKind !== "canceled",
+    )
+    .map((relation) => ({
+      key: relation.item.key,
+      title: relation.item.title,
+      status: relation.item.status,
+    }));
+
+  return {
+    ...summary,
+    url: itemUrl(summary.key),
+    description: row.description,
+    revision: row.revision,
+    createdBy: row.createdByName,
+    parent,
+    children: await summarize(tx, childRows),
+    relations,
+    blockedBy,
+    questions: questionRows.map((question) => ({
+      number: question.number,
+      body: question.body,
+      askedBy: question.askedByName,
+      askedByKind: question.askedByKind,
+      askedAt: question.createdAt,
+      answer: question.answer,
+      answeredBy: question.answeredByName,
+      answeredAt: question.answeredAt,
+      withdrawnReason: question.withdrawnReason,
+      withdrawnBy: question.withdrawnByName,
+      withdrawnAt: question.withdrawnAt,
+      state:
+        question.answer !== null
+          ? "answered"
+          : question.withdrawnAt
+            ? "withdrawn"
+            : "open",
+    })),
+    workRecords: workViews,
+    latestProgress: progress[0] ?? null,
+    progressCount: progress.length,
+    allowedMoves: allowedMoves(
+      {
+        key: summary.key,
+        status: summary.status,
+        holdKind: summary.hold?.kind ?? null,
+        claimedBy: summary.claim?.agent ?? null,
+        openQuestions: summary.openQuestions,
+      },
+      actor,
+    ),
+  };
+}
+
+/* --------------------------------------------------------------- timeline */
+
+export type TimelineEntry =
+  | { type: "comment"; at: Date; comment: CommentView }
+  | {
+      type: "activity";
+      at: Date;
+      id: string;
+      kind: string;
+      actor: string;
+      actorKind: ActorKind;
+      data: Record<string, unknown>;
+    };
+
+/**
+ * Comments, progress updates and activity, newest first. `before` pages back.
+ */
+export async function getTimeline(
+  tx: Executor,
+  rawKey: string,
+  options: {
+    before?: Date;
+    limit?: number;
+    include?: ("comments" | "progress" | "activity")[];
+  } = {},
+): Promise<{ entries: TimelineEntry[]; nextBefore: Date | null }> {
+  const { projectKey, number, key } = parseItemKey(rawKey);
+  const [item] = await tx
+    .select({ id: items.id })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(and(eq(projects.key, projectKey), eq(items.number, number)));
+  if (!item) throw notFound(`Item ${key}`);
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+  const include = new Set(
+    options.include ?? ["comments", "progress", "activity"],
+  );
+  const kinds: CommentKind[] = [
+    ...(include.has("comments") ? (["discussion"] as const) : []),
+    ...(include.has("progress") ? (["progress"] as const) : []),
+  ];
+  const before = options.before;
+  const records = await tx
+    .select({
+      id: workRecords.id,
+      repo: workRecords.repo,
+      branch: workRecords.branch,
+      prNumber: workRecords.prNumber,
+    })
+    .from(workRecords)
+    .where(eq(workRecords.itemId, item.id));
+  const refs = new Map(records.map((record) => [record.id, workRef(record)]));
+  const commentRows =
+    kinds.length === 0
+      ? []
+      : await tx
+          .select()
+          .from(comments)
+          .where(
+            and(
+              eq(comments.itemId, item.id),
+              inArray(comments.kind, kinds),
+              isNull(comments.deletedAt),
+              ...(before ? [lt(comments.createdAt, before)] : []),
+            ),
+          )
+          .orderBy(desc(comments.createdAt))
+          .limit(limit + 1);
+  const activityRows = include.has("activity")
+    ? await tx
+        .select()
+        .from(activity)
+        .where(
+          and(
+            eq(activity.itemId, item.id),
+            ...(before ? [lt(activity.createdAt, before)] : []),
+          ),
+        )
+        .orderBy(desc(activity.createdAt))
+        .limit(limit + 1)
+    : [];
+  const entries: TimelineEntry[] = [
+    ...commentRows.map((comment) => ({
+      type: "comment" as const,
+      at: comment.createdAt,
+      comment: toCommentView(comment, refs),
+    })),
+    ...activityRows.map((entry) => ({
+      type: "activity" as const,
+      at: entry.createdAt,
+      id: entry.id,
+      kind: entry.kind,
+      actor: entry.actorName,
+      actorKind: entry.actorKind,
+      data: entry.data,
+    })),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
+  const page = entries.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    entries: page,
+    nextBefore: entries.length > limit && last ? last.at : null,
+  };
+}
+
+/* ------------------------------------------------------------ agent views */
+
+/**
+ * Tickets an agent can pick up now: Todo, unclaimed, not held, no open
+ * questions, and not blocked by an unfinished item. Highest priority first,
+ * then the longest waiting.
+ */
+export async function findWork(
+  tx: Executor,
+  options: { project?: string; limit?: number } = {},
+): Promise<ItemSummary[]> {
+  const blocker = alias(items, "blocker");
+  const rows = await tx
+    .select(baseItemColumns)
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(
+      and(
+        eq(items.status, "todo"),
+        isNull(items.claimedBy),
+        isNull(items.holdKind),
+        isNull(projects.archivedAt),
+        ...(options.project
+          ? [eq(projects.key, options.project.toUpperCase())]
+          : []),
+        notExists(
+          tx
+            .select({ one: sql`1` })
+            .from(questions)
+            .where(
+              and(
+                eq(questions.itemId, items.id),
+                isNull(questions.answer),
+                isNull(questions.withdrawnAt),
+              ),
+            ),
+        ),
+        notExists(
+          tx
+            .select({ one: sql`1` })
+            .from(itemRelations)
+            .innerJoin(blocker, eq(blocker.id, itemRelations.fromItemId))
+            .where(
+              and(
+                eq(itemRelations.toItemId, items.id),
+                eq(itemRelations.kind, "blocks"),
+                ne(blocker.status, "live"),
+                or(isNull(blocker.holdKind), ne(blocker.holdKind, "canceled")),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(PRIORITY_ORDER), asc(items.statusChangedAt))
+    .limit(Math.min(Math.max(options.limit ?? 10, 1), 50));
+  return summarize(tx, rows);
+}
+
+/** Everything claimed by an agent, most recently changed first. */
+export async function myWork(
+  tx: Executor,
+  agent: string,
+): Promise<ItemSummary[]> {
+  const rows = await tx
+    .select(baseItemColumns)
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(eq(items.claimedBy, agent))
+    .orderBy(desc(items.updatedAt));
+  return summarize(tx, rows);
+}
+
+/** Parked or canceled items, newest hold first. */
+export async function heldItems(
+  tx: Executor,
+  kind: HoldKind,
+  options: { project?: string } = {},
+): Promise<ItemSummary[]> {
+  const rows = await tx
+    .select(baseItemColumns)
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(
+      and(
+        eq(items.holdKind, kind),
+        ...(options.project
+          ? [eq(projects.key, options.project.toUpperCase())]
+          : []),
+      ),
+    )
+    .orderBy(desc(items.heldAt));
+  return summarize(tx, rows);
+}
+
+export async function listLabels(tx: Executor) {
+  const rows = await tx
+    .select({
+      id: labels.id,
+      name: labels.name,
+      color: labels.color,
+      items:
+        sql<number>`(select count(*) from ${itemLabels} where ${itemLabels.labelId} = ${labels.id})`.mapWith(
+          Number,
+        ),
+    })
+    .from(labels)
+    .orderBy(labels.name);
+  return rows;
+}

@@ -1,0 +1,652 @@
+import { describe, expect, it } from "vitest";
+import { addComment, postProgress } from "@/server/domain/comments";
+import {
+  claimItem,
+  createItem,
+  holdItem,
+  liftHold,
+  moveItem,
+  releaseItem,
+  triageItem,
+  updateItem,
+} from "@/server/domain/items";
+import { createProject } from "@/server/domain/projects";
+import {
+  findWork,
+  getItemDetail,
+  getTimeline,
+  listProjects,
+  myWork,
+  projectBoard,
+  searchItems,
+} from "@/server/domain/queries";
+import {
+  answerQuestion,
+  askQuestions,
+  withdrawQuestion,
+} from "@/server/domain/questions";
+import { linkItems, unlinkItems } from "@/server/domain/relations";
+import { getStack, recordWork } from "@/server/domain/work";
+import { agent, expectRefusal, owner } from "../support/actors";
+import { setupTestDatabase } from "../support/db";
+
+const database = setupTestDatabase();
+
+let projectCounter = 0;
+async function project() {
+  projectCounter += 1;
+  const key = `P${projectCounter}X`;
+  await createProject({
+    key,
+    name: `Project ${projectCounter}`,
+    repos: ["acme/web"],
+  });
+  return key;
+}
+
+async function item(
+  projectKey: string,
+  overrides: Record<string, unknown> = {},
+) {
+  const { key } = await createItem(owner, {
+    project: projectKey,
+    title: "Something to do",
+    type: "feature",
+    ...overrides,
+  });
+  return key;
+}
+
+const detail = (key: string, actor = owner) =>
+  getItemDetail(database.db, key, actor);
+
+describe("projects and items", () => {
+  it("numbers items per project and rejects duplicate project keys", async () => {
+    const key = await project();
+    expect(await item(key)).toBe(`${key}-1`);
+    expect(await item(key)).toBe(`${key}-2`);
+    await expectRefusal(createProject({ key, name: "again" }), "conflict");
+    await expectRefusal(
+      createProject({ key: "1BAD", name: "bad" }),
+      "invalid",
+      /project key|letters/i,
+    );
+  });
+
+  it("creates labels on the fly for the owner but not for agents", async () => {
+    const key = await project();
+    const ticket = await item(key, { labels: ["frontend", "Frontend"] });
+    expect((await detail(ticket)).labels.map((label) => label.name)).toEqual([
+      "frontend",
+    ]);
+    await expectRefusal(
+      createItem(agent("a1"), {
+        project: key,
+        title: "x",
+        type: "bug",
+        labels: ["brand-new"],
+      }),
+      "invalid",
+      /Unknown label: brand-new.*Existing labels: .*frontend/,
+    );
+    await createItem(agent("a1"), {
+      project: key,
+      title: "x",
+      type: "bug",
+      labels: ["FRONTEND"],
+    });
+  });
+
+  it("counts items per stage in the project list", async () => {
+    const key = await project();
+    await item(key);
+    await item(key, { status: "todo" });
+    const summary = (await listProjects(database.db)).find(
+      (entry) => entry.key === key,
+    );
+    expect(summary?.counts.backlog).toBe(1);
+    expect(summary?.counts.todo).toBe(1);
+  });
+
+  it("guards updates with revisions and refuses parent cycles", async () => {
+    const key = await project();
+    const parent = await item(key);
+    const child = await item(key, { parent });
+    const { revision } = await detail(parent);
+    await updateItem(owner, {
+      key: parent,
+      title: "Renamed",
+      ifRevision: revision,
+    });
+    await expectRefusal(
+      updateItem(owner, { key: parent, title: "Stale", ifRevision: revision }),
+      "revision_mismatch",
+    );
+    await expectRefusal(
+      updateItem(owner, { key: parent, parent: child }),
+      "invalid",
+      /ancestor/,
+    );
+    expect((await detail(child)).parent?.key).toBe(parent);
+    expect((await detail(parent)).children.map((entry) => entry.key)).toEqual([
+      child,
+    ]);
+  });
+});
+
+describe("open questions", () => {
+  it("block leaving Triaged for Todo until answered, for owner and agents", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "triaged" });
+    await askQuestions(agent("asker"), {
+      key: ticket,
+      questions: ["Postgres or SQLite?", "Which region?"],
+    });
+
+    await expectRefusal(
+      moveItem(owner, { key: ticket, to: "todo" }),
+      "questions_open",
+      /2 unanswered/,
+    );
+    await expectRefusal(
+      moveItem(agent("asker"), { key: ticket, to: "in_progress" }),
+      "questions_open",
+    );
+    const blocked = await detail(ticket);
+    expect(
+      blocked.allowedMoves.find((move) => move.status === "todo")?.ok,
+    ).toBe(false);
+
+    await answerQuestion(owner, {
+      key: ticket,
+      question: 1,
+      answer: "Postgres.",
+    });
+    await expectRefusal(
+      withdrawQuestion(agent("someone-else"), {
+        key: ticket,
+        question: 2,
+        reason: "nah",
+      }),
+      "forbidden",
+    );
+    await withdrawQuestion(agent("asker"), {
+      key: ticket,
+      question: 2,
+      reason: "Found it in the code.",
+    });
+
+    await moveItem(owner, { key: ticket, to: "todo" });
+    const ready = await detail(ticket);
+    expect(ready.status).toBe("todo");
+    expect(ready.questions.map((question) => question.state)).toEqual([
+      "answered",
+      "withdrawn",
+    ]);
+  });
+
+  it("asked after Todo, block nothing", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    await askQuestions(agent("a"), {
+      key: ticket,
+      questions: ["Still unsure?"],
+    });
+    await moveItem(agent("a"), { key: ticket, to: "in_progress" });
+    await moveItem(agent("a"), { key: ticket, to: "in_pr" });
+    expect((await detail(ticket)).openQuestions).toBe(1);
+  });
+});
+
+describe("holds", () => {
+  it("park freezes the stage, releases the claim, and lifting keeps the stage", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    await claimItem(agent("worker"), { key: ticket, start: true });
+    await holdItem(owner, {
+      key: ticket,
+      kind: "parked",
+      reason: "Waiting on vendor",
+    });
+
+    const parked = await detail(ticket);
+    expect(parked.status).toBe("in_progress");
+    expect(parked.hold).toMatchObject({
+      kind: "parked",
+      reason: "Waiting on vendor",
+    });
+    expect(parked.claim).toBeNull();
+    await expectRefusal(
+      moveItem(owner, { key: ticket, to: "in_pr" }),
+      "held",
+      /parked/,
+    );
+    await expectRefusal(claimItem(agent("worker"), { key: ticket }), "held");
+
+    const board = await projectBoard(database.db, key);
+    expect(
+      board.groups.flatMap((group) => group.items).map((entry) => entry.key),
+    ).not.toContain(ticket);
+    expect(board.held.parked).toBe(1);
+
+    await liftHold(owner, { key: ticket });
+    const lifted = await detail(ticket);
+    expect(lifted.status).toBe("in_progress");
+    expect(lifted.hold).toBeNull();
+  });
+
+  it("cancel as a duplicate records the relation, and lifting keeps the stage", async () => {
+    const key = await project();
+    const original = await item(key);
+    const copy = await item(key, { status: "triaged" });
+    await holdItem(agent("triager"), {
+      key: copy,
+      kind: "canceled",
+      reason: "Duplicate",
+      duplicateOf: original,
+    });
+    const canceled = await detail(copy);
+    expect(canceled.hold?.kind).toBe("canceled");
+    expect(canceled.relations).toEqual([
+      expect.objectContaining({
+        kind: "duplicate",
+        direction: "outgoing",
+        item: expect.objectContaining({ key: original }) as unknown,
+      }),
+    ]);
+    await expectRefusal(
+      holdItem(owner, { key: copy, kind: "parked", reason: "x" }),
+      "conflict",
+    );
+    await liftHold(owner, { key: copy });
+    expect((await detail(copy)).status).toBe("triaged");
+  });
+});
+
+describe("claims", () => {
+  it("allows exactly one claim when agents race", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, (_, index) =>
+        claimItem(agent(`racer-${index}`), { key: ticket }),
+      ),
+    );
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    const claim = (await detail(ticket)).claim;
+    expect(claim?.agent).toMatch(/^racer-/);
+  });
+
+  it("keeps other agents from changing a claimed ticket but lets them comment", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    await claimItem(agent("alice"), { key: ticket, start: true });
+    expect((await detail(ticket)).status).toBe("in_progress");
+
+    await expectRefusal(
+      claimItem(agent("bob"), { key: ticket }),
+      "claimed_by_other",
+      /alice/,
+    );
+    await expectRefusal(
+      moveItem(agent("bob"), { key: ticket, to: "in_pr" }),
+      "claimed_by_other",
+    );
+    await expectRefusal(
+      updateItem(agent("bob"), { key: ticket, title: "mine now" }),
+      "claimed_by_other",
+    );
+    await expectRefusal(
+      releaseItem(agent("bob"), { key: ticket }),
+      "claimed_by_other",
+    );
+    await addComment(agent("bob"), {
+      key: ticket,
+      body: "FYI: related flake in CI",
+    });
+
+    const again = await claimItem(agent("alice"), { key: ticket });
+    expect(again.alreadyClaimed).toBe(true);
+    expect(
+      (await myWork(database.db, "alice")).map((entry) => entry.key),
+    ).toContain(ticket);
+
+    await releaseItem(owner, { key: ticket, note: "reassigning" });
+    expect((await detail(ticket)).claim).toBeNull();
+  });
+
+  it("claims for an agent that starts work and releases when it goes live", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    await moveItem(agent("carol"), { key: ticket, to: "in_progress" });
+    expect((await detail(ticket)).claim?.agent).toBe("carol");
+    await moveItem(agent("carol"), { key: ticket, to: "in_review" });
+    await moveItem(owner, { key: ticket, to: "live" });
+    const live = await detail(ticket);
+    expect(live.status).toBe("live");
+    expect(live.claim).toBeNull();
+  });
+
+  it("lets an agent force-release only when asked to", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    await claimItem(agent("stuck"), { key: ticket });
+    await releaseItem(agent("helper"), {
+      key: ticket,
+      force: true,
+      note: "owner asked",
+    });
+    const timeline = await getTimeline(database.db, ticket);
+    expect(timeline.entries[0]).toMatchObject({
+      type: "activity",
+      kind: "released",
+      data: expect.objectContaining({
+        agent: "stuck",
+        forced: true,
+      }) as unknown,
+    });
+  });
+});
+
+describe("triage", () => {
+  it("rewrites, asks, splits and moves to Triaged when questions remain", async () => {
+    const key = await project();
+    const raw = await item(key, {
+      title: "login broken??",
+      description: "pls fix",
+      type: "bug",
+    });
+    const result = await triageItem(agent("triager"), {
+      key: raw,
+      title: "Login fails after password reset",
+      description:
+        "## Problem\nUsers can't log in after resetting their password.",
+      priority: "high",
+      questions: ["Should old sessions be revoked on reset?"],
+      subItems: [{ title: "Add regression test" }],
+      ready: true,
+    });
+    expect(result.status).toBe("triaged");
+    expect(result.openQuestions).toBe(1);
+    expect(result.subItems).toEqual([`${key}-2`]);
+    const triaged = await detail(raw);
+    expect(triaged.title).toBe("Login fails after password reset");
+    expect(triaged.children[0]).toMatchObject({
+      status: "triaged",
+      type: "bug",
+      priority: "high",
+    });
+    const history = await getTimeline(database.db, raw);
+    expect(
+      history.entries.some(
+        (entry) => entry.type === "activity" && entry.kind === "updated",
+      ),
+    ).toBe(true);
+  });
+
+  it("moves straight to Todo when ready and nothing is open", async () => {
+    const key = await project();
+    const raw = await item(key);
+    expect((await triageItem(owner, { key: raw, ready: true })).status).toBe(
+      "todo",
+    );
+    await expectRefusal(
+      triageItem(owner, { key: raw }),
+      "invalid",
+      /already in Todo/,
+    );
+  });
+});
+
+describe("work records and stacks", () => {
+  it("tracks branches and PRs stacked across tickets", async () => {
+    const key = await project();
+    const first = await item(key, { status: "todo" });
+    const second = await item(key, { status: "todo" });
+    await claimItem(agent("w"), { key: first, start: true });
+    await claimItem(agent("w"), { key: second, start: true });
+
+    await recordWork(agent("w"), {
+      key: first,
+      repo: "acme/web",
+      branch: "feat-a",
+      pr: { number: 11, url: "https://example.com/pr/11" },
+    });
+    await recordWork(agent("w"), {
+      key: second,
+      repo: "acme/web",
+      branch: "feat-b",
+      stackedOn: "#11",
+    });
+    await recordWork(agent("w"), {
+      key: second,
+      repo: "acme/web",
+      branch: "feat-b",
+      pr: { number: 12 },
+    });
+
+    await expectRefusal(
+      recordWork(agent("w"), {
+        key: second,
+        repo: "acme/web",
+        branch: "feat-a",
+      }),
+      "conflict",
+      new RegExp(`already recorded on ${first}`),
+    );
+    await expectRefusal(
+      recordWork(agent("w"), {
+        key: first,
+        repo: "acme/web",
+        branch: "feat-a",
+        stackedOn: "acme/web:feat-b",
+      }),
+      "invalid",
+      /circular/,
+    );
+    await expectRefusal(
+      recordWork(agent("w"), {
+        key: first,
+        repo: "acme/web",
+        branch: "feat-c",
+        stackedOn: "#99",
+      }),
+      "not_found",
+    );
+
+    const stack = await getStack(database.db, {
+      repo: "acme/web",
+      ref: "feat-b",
+    });
+    expect(
+      stack.nodes.map((node) => [node.ref, node.depth, node.item.key]),
+    ).toEqual([
+      ["acme/web#11", 0, first],
+      ["acme/web#12", 1, second],
+    ]);
+
+    const secondDetail = await detail(second);
+    expect(secondDetail.workRecords[0]?.stackedOn).toMatchObject({
+      ref: "acme/web#11",
+      itemKey: first,
+    });
+    expect((await detail(first)).workRecords[0]?.stackedBy).toEqual([
+      expect.objectContaining({ ref: "acme/web#12", itemKey: second }),
+    ]);
+
+    await recordWork(agent("w"), {
+      key: first,
+      repo: "acme/web",
+      branch: "feat-a",
+      state: "merged",
+    });
+    expect((await detail(first)).work[0]?.state).toBe("merged");
+  });
+
+  it("attaches progress to the only open branch and shows the latest", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    await claimItem(agent("p"), { key: ticket, start: true });
+    await recordWork(agent("p"), {
+      key: ticket,
+      repo: "acme/web",
+      branch: "fix-1",
+    });
+    await postProgress(agent("p"), {
+      key: ticket,
+      body: "Reproduced the bug.",
+    });
+    const latest = await postProgress(agent("p"), {
+      key: ticket,
+      body: "Fix pushed; CI running.",
+    });
+    expect(latest.workRef).toBe("acme/web:fix-1");
+    await expectRefusal(
+      postProgress(agent("other"), { key: ticket, body: "hi" }),
+      "claimed_by_other",
+    );
+    const view = await detail(ticket);
+    expect(view.latestProgress?.body).toBe("Fix pushed; CI running.");
+    expect(view.progressCount).toBe(2);
+    expect(view.workRecords[0]?.latestProgress?.body).toBe(
+      "Fix pushed; CI running.",
+    );
+  });
+});
+
+describe("relations, search and finding work", () => {
+  it("finds work that is ready, unclaimed, unblocked and question-free", async () => {
+    const key = await project();
+    const ready = await item(key, { status: "todo", priority: "low" });
+    const urgent = await item(key, { status: "todo", priority: "urgent" });
+    const claimed = await item(key, { status: "todo" });
+    const blocked = await item(key, { status: "todo" });
+    const blocker = await item(key, { status: "todo" });
+    await moveItem(owner, { key: blocker, to: "in_progress" });
+    const parked = await item(key, { status: "todo" });
+    const questioned = await item(key, { status: "todo" });
+    await claimItem(agent("x"), { key: claimed });
+    await linkItems(owner, { from: blocker, to: blocked, kind: "blocks" });
+    await holdItem(owner, { key: parked, kind: "parked", reason: "later" });
+    await askQuestions(owner, { key: questioned, questions: ["?"] });
+
+    const work = await findWork(database.db, { project: key });
+    expect(work.map((entry) => entry.key)).toEqual([urgent, ready]);
+    expect((await detail(blocked)).blockedBy.map((entry) => entry.key)).toEqual(
+      [blocker],
+    );
+
+    await expectRefusal(
+      linkItems(owner, { from: blocked, to: blocker, kind: "blocks" }),
+      "conflict",
+    );
+    await unlinkItems(owner, { from: blocker, to: blocked, kind: "blocks" });
+    expect(
+      (await findWork(database.db, { project: key })).map((entry) => entry.key),
+    ).toContain(blocked);
+  });
+
+  it("searches titles, descriptions, comments, questions and keys", async () => {
+    const key = await project();
+    const byTitle = await item(key, { title: "Payment webhook retries" });
+    const byDescription = await item(key, {
+      description: "The invoices page is slow to render",
+    });
+    const byComment = await item(key);
+    await addComment(owner, {
+      key: byComment,
+      body: "Seen with the kubernetes ingress too",
+    });
+    const byQuestion = await item(key);
+    await askQuestions(owner, {
+      key: byQuestion,
+      questions: ["Should we support webauthn?"],
+    });
+
+    const search = async (query: string) =>
+      (await searchItems(database.db, { project: key, query })).items.map(
+        (entry) => entry.key,
+      );
+    expect(await search("webhook")).toEqual([byTitle]);
+    expect(await search("invoice")).toEqual([byDescription]);
+    expect(await search("kubernetes")).toEqual([byComment]);
+    expect(await search("webauthn")).toEqual([byQuestion]);
+    expect(await search(byDescription)).toEqual([byDescription]);
+    expect((await search("pay"))[0]).toBe(byTitle);
+  });
+
+  it("groups the board by stage and hides old Live items", async () => {
+    const key = await project();
+    await item(key);
+    const shipped = await item(key, { status: "todo" });
+    await moveItem(owner, { key: shipped, to: "live" });
+    const board = await projectBoard(database.db, key);
+    expect(board.groups.map((group) => group.status)).toEqual([
+      "backlog",
+      "triaged",
+      "todo",
+      "in_progress",
+      "in_pr",
+      "in_review",
+      "live",
+    ]);
+    expect(
+      board.groups.find((group) => group.status === "live")?.items,
+    ).toHaveLength(1);
+    const narrow = await projectBoard(
+      database.db,
+      key,
+      {},
+      { liveWithinDays: 0 },
+    );
+    const live = narrow.groups.find((group) => group.status === "live");
+    expect(live?.items).toHaveLength(0);
+    expect(live?.hidden).toBe(1);
+  });
+});
+
+describe("events", () => {
+  it("notifies listeners on commit and not on rollback", async () => {
+    const key = await project();
+    const received: string[] = [];
+    const listener = await database.sql.listen("tracker_events", (payload) => {
+      received.push(payload);
+    });
+    try {
+      const ticket = await item(key);
+      await expectRefusal(
+        moveItem(owner, { key: ticket, to: "backlog" }),
+        "no_change",
+      );
+      await moveItem(owner, { key: ticket, to: "todo" });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const events = received.map(
+        (payload) =>
+          JSON.parse(payload) as {
+            type: string;
+            itemKey?: string;
+            change?: string;
+          },
+      );
+      expect(events).toContainEqual({
+        type: "item",
+        projectKey: key,
+        itemKey: ticket,
+        change: "created",
+      });
+      expect(events).toContainEqual({
+        type: "item",
+        projectKey: key,
+        itemKey: ticket,
+        change: "moved",
+      });
+      expect(events.filter((event) => event.change === "moved")).toHaveLength(
+        1,
+      );
+    } finally {
+      await listener.unlisten();
+    }
+  });
+});
