@@ -84,7 +84,7 @@ function Version() {
   const build = currentBuild();
   const url = commitUrl(build);
   return (
-    <p className="text-sm text-muted-foreground" data-testid="app-version">
+    <p className="text-sm text-muted-foreground">
       Running{" "}
       {url ? (
         <a
