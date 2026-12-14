@@ -1,0 +1,15 @@
+# Secret scanning for this public repository. CI fails on any finding.
+# Run locally: gitleaks git . --config .gitleaks.toml --redact
+title = "task-tracker"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Placeholders and lockfile integrity hashes"
+paths = [
+  '''pnpm-lock\.yaml''',
+]
+regexes = [
+  '''replace-me-with-32-or-more-random-characters''',
+]

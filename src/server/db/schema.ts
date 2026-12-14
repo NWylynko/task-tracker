@@ -1,0 +1,398 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
+import { v7 as uuidv7 } from "uuid";
+
+/* ------------------------------------------------------------------ enums */
+
+export const ITEM_TYPES = ["bug", "feature", "improvement"] as const;
+export const ITEM_PRIORITIES = [
+  "urgent",
+  "high",
+  "medium",
+  "low",
+  "none",
+] as const;
+/** Pipeline stages, in order. */
+export const ITEM_STATUSES = [
+  "backlog",
+  "triaged",
+  "todo",
+  "in_progress",
+  "in_pr",
+  "in_review",
+  "live",
+] as const;
+export const HOLD_KINDS = ["parked", "canceled"] as const;
+export const RELATION_KINDS = ["blocks", "related", "duplicate"] as const;
+export const WORK_STATES = ["open", "merged", "closed"] as const;
+export const COMMENT_KINDS = ["discussion", "progress"] as const;
+export const ACTOR_KINDS = ["owner", "agent"] as const;
+
+export type ItemType = (typeof ITEM_TYPES)[number];
+export type ItemPriority = (typeof ITEM_PRIORITIES)[number];
+export type ItemStatus = (typeof ITEM_STATUSES)[number];
+export type HoldKind = (typeof HOLD_KINDS)[number];
+export type RelationKind = (typeof RELATION_KINDS)[number];
+export type WorkState = (typeof WORK_STATES)[number];
+export type CommentKind = (typeof COMMENT_KINDS)[number];
+export type ActorKind = (typeof ACTOR_KINDS)[number];
+
+export const itemType = pgEnum("item_type", ITEM_TYPES);
+export const itemPriority = pgEnum("item_priority", ITEM_PRIORITIES);
+export const itemStatus = pgEnum("item_status", ITEM_STATUSES);
+export const holdKind = pgEnum("hold_kind", HOLD_KINDS);
+export const relationKind = pgEnum("relation_kind", RELATION_KINDS);
+export const workState = pgEnum("work_state", WORK_STATES);
+export const commentKind = pgEnum("comment_kind", COMMENT_KINDS);
+export const actorKind = pgEnum("actor_kind", ACTOR_KINDS);
+
+/* ---------------------------------------------------------------- helpers */
+
+const tsvector = customType<{ data: string }>({
+  dataType: () => "tsvector",
+});
+
+const id = () =>
+  uuid()
+    .primaryKey()
+    .$defaultFn(() => uuidv7());
+
+const createdAt = () =>
+  timestamp({ withTimezone: true }).notNull().defaultNow();
+
+const updatedAt = () =>
+  timestamp({ withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
+
+/* ------------------------------------------------------- agent connections */
+
+/**
+ * One per approved OAuth grant: a machine or bot the owner connected with a
+ * PIN. Agents working through it identify themselves by name per call.
+ */
+export const agentConnections = pgTable(
+  "agent_connections",
+  {
+    id: id(),
+    name: text().notNull(),
+    oauthClientId: text().notNull(),
+    clientName: text().notNull(),
+    approvedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp({ withTimezone: true }),
+    revokedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index().on(t.oauthClientId)],
+);
+
+/* --------------------------------------------------------------- projects */
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: id(),
+    key: text().notNull(),
+    name: text().notNull(),
+    description: text().notNull().default(""),
+    /** Repositories (owner/name) agents work in for this project. */
+    repos: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    nextNumber: integer().notNull().default(1),
+    archivedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex().on(t.key),
+    check("projects_key_format", sql`${t.key} ~ '^[A-Z][A-Z0-9]{1,9}$'`),
+  ],
+);
+
+/* ------------------------------------------------------------------ items */
+
+export const items = pgTable(
+  "items",
+  {
+    id: id(),
+    projectId: uuid()
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    number: integer().notNull(),
+    title: text().notNull(),
+    description: text().notNull().default(""),
+    type: itemType().notNull(),
+    priority: itemPriority().notNull().default("none"),
+    status: itemStatus().notNull().default("backlog"),
+    parentId: uuid().references((): AnyPgColumn => items.id, {
+      onDelete: "set null",
+    }),
+
+    holdKind: holdKind(),
+    holdReason: text(),
+    heldAt: timestamp({ withTimezone: true }),
+    heldByKind: actorKind(),
+    heldByName: text(),
+
+    claimedBy: text(),
+    claimedAt: timestamp({ withTimezone: true }),
+    claimConnectionId: uuid().references(() => agentConnections.id, {
+      onDelete: "set null",
+    }),
+
+    statusChangedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** Increments on every change; used for optimistic concurrency. */
+    revision: integer().notNull().default(1),
+
+    createdByKind: actorKind().notNull(),
+    createdByName: text().notNull(),
+    createdByConnectionId: uuid().references(() => agentConnections.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+
+    search: tsvector().generatedAlwaysAs(
+      sql`setweight(to_tsvector('english', coalesce("title", '')), 'A') || setweight(to_tsvector('english', coalesce("description", '')), 'B')`,
+    ),
+  },
+  (t) => [
+    uniqueIndex().on(t.projectId, t.number),
+    index().on(t.projectId, t.status),
+    index().on(t.parentId),
+    index().on(t.claimedBy),
+    index("items_search_idx").using("gin", t.search),
+    index("items_title_trgm_idx").using("gin", sql`${t.title} gin_trgm_ops`),
+    check(
+      "items_hold_consistent",
+      sql`(${t.holdKind} IS NULL) = (${t.holdReason} IS NULL)`,
+    ),
+    check(
+      "items_claim_consistent",
+      sql`(${t.claimedBy} IS NULL) = (${t.claimedAt} IS NULL)`,
+    ),
+    check("items_not_own_parent", sql`${t.parentId} IS DISTINCT FROM ${t.id}`),
+  ],
+);
+
+/* ----------------------------------------------------------------- labels */
+
+export const LABEL_COLORS = [
+  "gray",
+  "red",
+  "orange",
+  "amber",
+  "green",
+  "teal",
+  "blue",
+  "indigo",
+  "purple",
+  "pink",
+] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+
+export const labels = pgTable(
+  "labels",
+  {
+    id: id(),
+    name: text().notNull(),
+    color: text().$type<LabelColor>().notNull().default("gray"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("labels_name_lower_idx").on(sql`lower(${t.name})`)],
+);
+
+export const itemLabels = pgTable(
+  "item_labels",
+  {
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    labelId: uuid()
+      .notNull()
+      .references(() => labels.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.labelId] }),
+    index().on(t.labelId),
+  ],
+);
+
+/* -------------------------------------------------------------- relations */
+
+/**
+ * `blocks`: from blocks to. `duplicate`: from duplicates to. `related` is
+ * symmetric and stored once, with from < to.
+ */
+export const itemRelations = pgTable(
+  "item_relations",
+  {
+    id: id(),
+    fromItemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    toItemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    kind: relationKind().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex().on(t.fromItemId, t.toItemId, t.kind),
+    index().on(t.toItemId),
+    check("item_relations_not_self", sql`${t.fromItemId} <> ${t.toItemId}`),
+  ],
+);
+
+/* -------------------------------------------------------------- questions */
+
+export const questions = pgTable(
+  "questions",
+  {
+    id: id(),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    /** Q1, Q2, ... within the item. */
+    number: integer().notNull(),
+    body: text().notNull(),
+    askedByKind: actorKind().notNull(),
+    askedByName: text().notNull(),
+    askedByConnectionId: uuid().references(() => agentConnections.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+    answer: text(),
+    answeredByKind: actorKind(),
+    answeredByName: text(),
+    answeredAt: timestamp({ withTimezone: true }),
+    withdrawnReason: text(),
+    withdrawnByName: text(),
+    withdrawnAt: timestamp({ withTimezone: true }),
+    search: tsvector().generatedAlwaysAs(
+      sql`to_tsvector('english', coalesce("body", '') || ' ' || coalesce("answer", ''))`,
+    ),
+  },
+  (t) => [
+    uniqueIndex().on(t.itemId, t.number),
+    index("questions_open_idx")
+      .on(t.itemId)
+      .where(sql`${t.answer} IS NULL AND ${t.withdrawnAt} IS NULL`),
+    index("questions_search_idx").using("gin", t.search),
+    check(
+      "questions_answered_or_withdrawn",
+      sql`NOT (${t.answer} IS NOT NULL AND ${t.withdrawnAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/* ----------------------------------------------------------- work records */
+
+/**
+ * One row per branch. PR fields are filled once a PR exists. `stackedOnId`
+ * points at the record this branch/PR is based on (possibly on another
+ * ticket); null means it targets the repository's default branch.
+ */
+export const workRecords = pgTable(
+  "work_records",
+  {
+    id: id(),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    repo: text().notNull(),
+    branch: text().notNull(),
+    prNumber: integer(),
+    prUrl: text(),
+    prTitle: text(),
+    state: workState().notNull().default("open"),
+    stackedOnId: uuid().references((): AnyPgColumn => workRecords.id, {
+      onDelete: "set null",
+    }),
+    createdByName: text().notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex().on(t.repo, t.branch),
+    uniqueIndex("work_records_repo_pr_idx")
+      .on(t.repo, t.prNumber)
+      .where(sql`${t.prNumber} IS NOT NULL`),
+    index().on(t.itemId),
+    index().on(t.stackedOnId),
+    check(
+      "work_records_not_self_stacked",
+      sql`${t.stackedOnId} IS DISTINCT FROM ${t.id}`,
+    ),
+  ],
+);
+
+/* --------------------------------------------------------------- comments */
+
+export const comments = pgTable(
+  "comments",
+  {
+    id: id(),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    kind: commentKind().notNull(),
+    body: text().notNull(),
+    /** Progress updates point at the branch or PR they are about. */
+    workRecordId: uuid().references(() => workRecords.id, {
+      onDelete: "set null",
+    }),
+    authorKind: actorKind().notNull(),
+    authorName: text().notNull(),
+    authorConnectionId: uuid().references(() => agentConnections.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+    editedAt: timestamp({ withTimezone: true }),
+    deletedAt: timestamp({ withTimezone: true }),
+    search: tsvector().generatedAlwaysAs(
+      sql`to_tsvector('english', coalesce("body", ''))`,
+    ),
+  },
+  (t) => [
+    index().on(t.itemId, t.createdAt),
+    index("comments_search_idx").using("gin", t.search),
+  ],
+);
+
+/* --------------------------------------------------------------- activity */
+
+export const activity = pgTable(
+  "activity",
+  {
+    id: id(),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    actorKind: actorKind().notNull(),
+    actorName: text().notNull(),
+    actorConnectionId: uuid().references(() => agentConnections.id, {
+      onDelete: "set null",
+    }),
+    kind: text().notNull(),
+    data: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.itemId, t.createdAt)],
+);

@@ -1,0 +1,24 @@
+# Optional: an Ingress, if you don't point a Cloudflare Tunnel straight at the
+# Service (http://task-tracker.<namespace>.svc.cluster.local). Not part of the
+# kustomization; copy it into your overlay and change the host and class.
+# Streaming (server-sent events and MCP) needs response buffering off.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: task-tracker
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: tracker.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: task-tracker
+                port:
+                  name: http

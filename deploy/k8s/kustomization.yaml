@@ -1,0 +1,18 @@
+# Base manifests. Apply with your own overlay that sets the namespace and pins
+# the image, e.g.:
+#   kustomize edit set image ghcr.io/nwylynko/task-tracker=ghcr.io/nwylynko/task-tracker@sha256:...
+# Config comes from ConfigMap `task-tracker-config` and Secret `task-tracker`,
+# which you create yourself (see README). No values live in this repository.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/name: task-tracker
+      app.kubernetes.io/part-of: task-tracker
+    includeSelectors: true
+resources:
+  - deployment.yaml
+  - service.yaml
+images:
+  - name: ghcr.io/nwylynko/task-tracker
+    newTag: main
