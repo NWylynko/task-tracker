@@ -651,7 +651,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Link items",
       description:
-        "Relate two items: `blocks` (from blocks to — to can't be picked up by find_work until from is live), `duplicate` (from duplicates to) or `related`. Works across projects.",
+        "Relate two items: `blocks` (from blocks to — to can't be picked up by find_work until from is live, or merged and in in_review or later), `duplicate` (from duplicates to) or `related`. Works across projects.",
       input: withAgent(linkItemsInput),
       output: relationOutput,
       annotations: UPSERT,

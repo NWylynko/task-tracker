@@ -654,6 +654,97 @@ describe("relations, search and finding work", () => {
     ).toContain(blocked);
   });
 
+  describe("a blocker counts as done when it is live or merged (TT-14)", () => {
+    let nextPr = 9000;
+    async function blockedPair() {
+      const prs = new Map<string, number>();
+      const key = await project();
+      const blocker = await item(key, { status: "todo" });
+      const blocked = await item(key, { status: "todo" });
+      await linkItems(owner, { from: blocker, to: blocked, kind: "blocks" });
+      const record = (branch: string, state?: "open" | "merged" | "closed") => {
+        // PR numbers are unique per repo across the whole file.
+        if (!prs.has(branch)) prs.set(branch, (nextPr += 1));
+        return recordWork(owner, {
+          key: blocker,
+          repo: "acme/web",
+          branch,
+          pr: { number: prs.get(branch) ?? 0 },
+          ...(state ? { state } : {}),
+        });
+      };
+      const isBlocked = async () => {
+        const ready = (await findWork(database.db, { project: key })).map(
+          (entry) => entry.key,
+        );
+        const view = await detail(blocked);
+        const blockedBy = view.blockedBy.map((entry) => entry.key);
+        const relation = view.relations.find(
+          (entry) => entry.item.key === blocker,
+        );
+        // find_work, blockedBy and the relation's flag always agree.
+        expect(ready.includes(blocked)).toBe(blockedBy.length === 0);
+        expect(relation?.done).toBe(blockedBy.length === 0);
+        return blockedBy.includes(blocker);
+      };
+      return { blocker, record, isBlocked };
+    }
+
+    it("blocks while the PR is open, even in In Review", async () => {
+      const { blocker, record, isBlocked } = await blockedPair();
+      await record("feat/open");
+      await moveItem(owner, { key: blocker, to: "in_review" });
+      expect(await isBlocked()).toBe(true);
+    });
+
+    it("unblocks once the PR is merged and the blocker is in In Review", async () => {
+      const { blocker, record, isBlocked } = await blockedPair();
+      await record("feat/merged");
+      await moveItem(owner, { key: blocker, to: "in_pr" });
+      await record("feat/merged", "merged");
+      // Merged but still in In PR: not done yet.
+      expect(await isBlocked()).toBe(true);
+      await moveItem(owner, { key: blocker, to: "in_review" });
+      expect(await isBlocked()).toBe(false);
+    });
+
+    it("keeps blocking while any record is unmerged", async () => {
+      const { blocker, record, isBlocked } = await blockedPair();
+      await record("feat/a", "merged");
+      await record("feat/b");
+      await moveItem(owner, { key: blocker, to: "in_review" });
+      expect(await isBlocked()).toBe(true);
+      await record("feat/b", "merged");
+      expect(await isBlocked()).toBe(false);
+    });
+
+    it("blocks when the PR was closed without merging", async () => {
+      const { blocker, record, isBlocked } = await blockedPair();
+      await record("feat/closed", "closed");
+      await moveItem(owner, { key: blocker, to: "in_review" });
+      expect(await isBlocked()).toBe(true);
+    });
+
+    it("blocks in In Review with no work records at all", async () => {
+      const { blocker, isBlocked } = await blockedPair();
+      await moveItem(owner, { key: blocker, to: "in_review" });
+      expect(await isBlocked()).toBe(true);
+    });
+
+    it("unblocks once the blocker is live, merged or not", async () => {
+      const { blocker, record, isBlocked } = await blockedPair();
+      await record("feat/live");
+      await moveItem(owner, { key: blocker, to: "live" });
+      expect(await isBlocked()).toBe(false);
+    });
+
+    it("unblocks when the blocker is canceled", async () => {
+      const { blocker, isBlocked } = await blockedPair();
+      await holdItem(owner, { key: blocker, kind: "canceled", reason: "no" });
+      expect(await isBlocked()).toBe(false);
+    });
+  });
+
   it("searches titles, descriptions, comments, questions and keys", async () => {
     const key = await project();
     const byTitle = await item(key, { title: "Payment webhook retries" });

@@ -118,6 +118,13 @@ To find work, use `find_work`: tickets in `todo` that are unclaimed, not held,
 without open questions and not blocked by unfinished `blocks` relations,
 sorted by priority then age.
 
+A blocker stops blocking once it is done: `live`, canceled, **or merged**,
+meaning it is in `in_review` or later and every work record on it is
+`merged` (at least one). So when a blocker's PR merges, the tickets it
+blocks can start from the default branch without waiting for a deploy. An
+open or closed-without-merge record keeps it blocking. `get_item`'s
+`blockedBy` uses the same rule.
+
 ## 6. Work records
 
 A work record is one branch (and its PR) on a ticket. With `record_work`:

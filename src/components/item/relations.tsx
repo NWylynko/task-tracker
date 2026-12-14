@@ -27,7 +27,20 @@ type Relation = {
     status: ItemStatus;
     holdKind: HoldKind | null;
   };
+  /** The other item counts as done for `blocks` (merged or Live). */
+  done: boolean;
 };
+
+/** TT-14: a merged blocker that isn't deployed yet no longer blocks. */
+function mergedNotLive(relation: Relation): boolean {
+  return (
+    relation.kind === "blocks" &&
+    relation.direction === "incoming" &&
+    relation.done &&
+    relation.item.status !== "live" &&
+    relation.item.holdKind !== "canceled"
+  );
+}
 
 const PHRASES: Record<RelationKind, Record<Relation["direction"], string>> = {
   blocks: { outgoing: "Blocks", incoming: "Blocked by" },
@@ -104,6 +117,14 @@ export function Relations({
                 {relation.item.title}
               </span>
             </Link>
+            {mergedNotLive(relation) ? (
+              <span
+                className="shrink-0 text-xs text-muted-foreground"
+                title="Merged to main: no longer blocks this ticket"
+              >
+                merged, not yet live
+              </span>
+            ) : null}
             <Button
               variant="ghost"
               size="icon"
