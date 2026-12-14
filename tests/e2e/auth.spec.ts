@@ -42,7 +42,14 @@ test.describe("Cloudflare Access", () => {
   });
 
   test("keeps health checks public", async ({ request }) => {
-    expect((await request.get("/healthz")).status()).toBe(200);
+    const health = await request.get("/healthz");
+    expect(health.status()).toBe(200);
+    // Built without GIT_SHA here, so the version is `dev`.
+    expect(await health.json()).toEqual({
+      status: "ok",
+      version: expect.stringMatching(/^(dev|[0-9a-f]{7})$/) as unknown,
+      builtAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown,
+    });
     expect((await request.get("/readyz")).status()).toBe(200);
   });
 });
