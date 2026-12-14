@@ -28,7 +28,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset>
+      {/* min-w-0 all the way down: flex children otherwise grow to fit their
+          widest content, and the whole page scrolls sideways (TT-20). */}
+      <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
           <SidebarTrigger className="-ml-1" />
           <Separator
@@ -42,7 +44,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <LiveUpdates />
           </div>
         </header>
-        <div className="flex flex-1 flex-col">{children}</div>
+        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   );

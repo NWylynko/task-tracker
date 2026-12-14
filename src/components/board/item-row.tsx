@@ -13,6 +13,9 @@ import {
 import { cn } from "@/lib/utils";
 import type { ItemSummary } from "@/server/domain/queries";
 
+/** PR chips shown in a row before the rest collapse into "+N". */
+const MAX_CHIPS = 3;
+
 export function ItemRow({
   item,
   showStatus = false,
@@ -28,6 +31,8 @@ export function ItemRow({
   const prs = item.work.filter((chip) => chip.prNumber !== null);
   const chips =
     prs.length > 0 ? prs : item.work.filter((chip) => chip.state === "open");
+  const shown = chips.slice(0, MAX_CHIPS);
+  const rest = chips.slice(MAX_CHIPS);
   return (
     <li
       className={cn(
@@ -46,14 +51,15 @@ export function ItemRow({
         <Link
           href={`/${item.key}`}
           draggable={false}
-          className="truncate font-medium after:absolute after:inset-0"
+          title={item.title}
+          className="min-w-0 truncate font-medium after:absolute after:inset-0"
         >
           <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground sm:hidden">
             {item.key}
           </span>
           {item.title}
         </Link>
-        <div className="relative z-10 flex flex-wrap items-center gap-1.5 sm:ml-auto sm:shrink-0 sm:flex-nowrap">
+        <div className="relative z-10 flex min-w-0 flex-wrap items-center gap-1.5 sm:ml-auto sm:max-w-[60%] sm:shrink-0 sm:flex-nowrap">
           {item.subItems.total > 0 ? (
             <span
               className="text-xs text-muted-foreground tabular-nums"
@@ -68,9 +74,23 @@ export function ItemRow({
               <LabelPill name={label.name} color={label.color} />
             </span>
           ))}
-          {chips.slice(0, 2).map((chip) => (
-            <WorkChipView key={chip.ref} chip={chip} compact />
+          {shown.map((chip) => (
+            <span key={chip.ref} data-work-chip className="flex min-w-0">
+              <WorkChipView chip={chip} compact />
+            </span>
           ))}
+          {rest.length > 0 ? (
+            <span
+              className="shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+              title={rest
+                .map((chip) =>
+                  chip.prNumber === null ? chip.branch : `#${chip.prNumber}`,
+                )
+                .join(", ")}
+            >
+              +{rest.length}
+            </span>
+          ) : null}
           <ClaimBadge claim={item.claim} status={item.status} />
           <RelativeTime
             date={item.updatedAt}

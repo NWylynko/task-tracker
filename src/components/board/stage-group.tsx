@@ -62,8 +62,8 @@ export function StageGroup({
             "bg-primary/5 ring-2 ring-primary/60 ring-inset",
         )}
       >
-        <div className="sticky top-12 z-10 flex items-center gap-2 border-b bg-muted/70 px-3 py-1.5 backdrop-blur sm:px-4">
-          <CollapsibleTrigger className="flex items-center gap-2 text-sm font-medium">
+        <div className="sticky top-12 z-10 flex min-w-0 items-center gap-2 border-b bg-muted/70 px-3 py-1.5 backdrop-blur sm:px-4">
+          <CollapsibleTrigger className="flex shrink-0 items-center gap-2 text-sm font-medium">
             <ChevronRightIcon
               className={cn(
                 "size-4 text-muted-foreground transition-transform",
@@ -76,7 +76,7 @@ export function StageGroup({
           </CollapsibleTrigger>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="hidden cursor-help truncate text-xs text-muted-foreground sm:inline">
+              <span className="hidden min-w-0 cursor-help truncate text-xs text-muted-foreground sm:inline">
                 · {meaning}
               </span>
             </TooltipTrigger>
@@ -85,7 +85,7 @@ export function StageGroup({
           {hidden > 0 ? (
             <Link
               href={showAllHref}
-              className="ml-auto text-xs text-muted-foreground underline-offset-2 hover:underline"
+              className="ml-auto shrink-0 text-xs text-muted-foreground underline-offset-2 hover:underline"
             >
               +{hidden} older
             </Link>

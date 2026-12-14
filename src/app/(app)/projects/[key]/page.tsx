@@ -83,14 +83,19 @@ async function Board({
     <div className="flex flex-col">
       <div className="flex flex-wrap items-center gap-3 px-3 pt-4 pb-3 sm:px-4">
         <div className="min-w-0 flex-1">
-          <h1 className="flex items-baseline gap-2 text-lg font-semibold">
-            {board.project.name}
-            <span className="font-mono text-sm font-normal text-muted-foreground">
+          <h1 className="flex min-w-0 items-baseline gap-2 text-lg font-semibold">
+            <span className="min-w-0 truncate" title={board.project.name}>
+              {board.project.name}
+            </span>
+            <span className="shrink-0 font-mono text-sm font-normal text-muted-foreground">
               {board.project.key}
             </span>
           </h1>
           {board.project.repos.length > 0 ? (
-            <p className="truncate font-mono text-xs text-muted-foreground">
+            <p
+              className="truncate font-mono text-xs text-muted-foreground"
+              title={board.project.repos.join(" · ")}
+            >
               {board.project.repos.join(" · ")}
             </p>
           ) : null}
