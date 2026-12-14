@@ -175,9 +175,11 @@ export function claimAfterMove(
   item: ItemSnapshot,
   to: ItemStatus,
   actor: Actor,
+  claim = true,
 ): "claim" | "release" | "keep" {
   if (to === "live" && item.claimedBy !== null) return "release";
   if (
+    claim &&
     to === "in_progress" &&
     actor.kind === "agent" &&
     item.claimedBy === null

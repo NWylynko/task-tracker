@@ -274,10 +274,18 @@ async function applyMove(
   item: LockedItem,
   to: ItemStatus,
   note?: string,
+  options: { claim?: boolean } = {},
 ): Promise<LockedItem> {
   const snapshot = snapshotOf(item, await countOpenQuestions(ctx.tx, item.id));
   const refusal = checkMove(snapshot, to, actor);
   if (refusal) refuse(refusal);
+  const effect = claimAfterMove(snapshot, to, actor, options.claim ?? true);
+  // An agent chose not to claim work it moved into In Progress.
+  const unclaimed =
+    to === "in_progress" &&
+    actor.kind === "agent" &&
+    snapshot.claimedBy === null &&
+    effect !== "claim";
   let updated = await patchItem(ctx.tx, item, {
     status: to,
     statusChangedAt: new Date(),
@@ -286,10 +294,10 @@ async function applyMove(
     from: item.status,
     to,
     ...(note ? { note } : {}),
+    ...(unclaimed ? { unclaimed: true } : {}),
   });
   itemChanged(ctx, item, "moved");
   ctx.emit({ type: "project", projectKey: item.projectKey });
-  const effect = claimAfterMove(snapshot, to, actor);
   if (effect === "claim" && actor.kind === "agent") {
     updated = await setClaim(
       ctx,
@@ -312,16 +320,21 @@ async function applyMove(
 export async function moveItem(
   actor: Actor,
   raw: unknown,
-): Promise<ItemRef & { from: ItemStatus; to: ItemStatus }> {
+): Promise<
+  ItemRef & { from: ItemStatus; to: ItemStatus; claimedBy: string | null }
+> {
   const input = parseInput(moveItemInput, raw);
   return mutation(async (ctx) => {
     const item = await lockItem(ctx.tx, input.key);
-    await applyMove(ctx, actor, item, input.to, input.note);
+    const moved = await applyMove(ctx, actor, item, input.to, input.note, {
+      claim: input.claim ?? true,
+    });
     return {
       key: item.key,
       projectKey: item.projectKey,
       from: item.status,
       to: input.to,
+      claimedBy: moved.claimedBy,
     };
   });
 }

@@ -71,7 +71,7 @@ export function ItemRow({
           {chips.slice(0, 2).map((chip) => (
             <WorkChipView key={chip.ref} chip={chip} compact />
           ))}
-          <ClaimBadge claim={item.claim} />
+          <ClaimBadge claim={item.claim} status={item.status} />
           <RelativeTime
             date={item.updatedAt}
             compact

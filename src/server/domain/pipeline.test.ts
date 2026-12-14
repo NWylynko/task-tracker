@@ -135,6 +135,23 @@ describe("allowedMoves", () => {
 });
 
 describe("claimAfterMove", () => {
+  it("leaves the ticket unclaimed when the mover opts out", () => {
+    expect(claimAfterMove(snapshot(), "in_progress", agent("a"), false)).toBe(
+      "keep",
+    );
+    expect(claimAfterMove(snapshot(), "in_progress", agent("a"), true)).toBe(
+      "claim",
+    );
+    expect(
+      claimAfterMove(
+        snapshot({ claimedBy: "a", status: "in_review" }),
+        "live",
+        agent("a"),
+        false,
+      ),
+    ).toBe("release");
+  });
+
   it("claims for an agent starting unclaimed work", () => {
     expect(claimAfterMove(snapshot(), "in_progress", agent("a"))).toBe("claim");
     expect(claimAfterMove(snapshot(), "in_progress", owner)).toBe("keep");

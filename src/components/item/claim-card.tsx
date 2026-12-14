@@ -20,9 +20,11 @@ import { useAction } from "@/lib/use-action";
 
 export function ClaimCard({
   itemKey,
+  status,
   claim,
 }: {
   itemKey: string;
+  status: string;
   claim: {
     agent: string;
     at: Date;
@@ -33,7 +35,12 @@ export function ClaimCard({
 }) {
   const { pending, run } = useAction();
   if (!claim) {
-    return (
+    return status === "in_progress" ? (
+      <p className="text-sm text-amber-700 dark:text-amber-400">
+        In progress, but nobody has claimed it. An agent claims it when it picks
+        the work up.
+      </p>
+    ) : (
       <p className="text-sm text-muted-foreground">
         Unclaimed. An agent claims it when it starts work.
       </p>

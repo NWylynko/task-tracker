@@ -92,3 +92,28 @@ test("comments render markdown and can be edited", async ({ page }) => {
   await expect(comment).toContainText("Actually, let's rename it.");
   await expect(comment).toContainText("edited");
 });
+
+test("an in-progress ticket nobody has claimed says so", async ({ page }) => {
+  const key = uniqueKey();
+  await createProject(page, key);
+  const itemKey = await createItem(page, "Imported mid-flight", {
+    start: "Todo",
+  });
+  await page.goto(`/${itemKey}`);
+
+  // The owner's stage control moves without claiming, as before.
+  await page.getByRole("combobox", { name: "Stage" }).click();
+  await page.getByRole("option", { name: /^In Progress/ }).click();
+  await expect(page.getByRole("combobox", { name: "Stage" })).toHaveText(
+    /In Progress/,
+  );
+  await expect(
+    page.getByText("In progress, but nobody has claimed it."),
+  ).toBeVisible();
+
+  await page.goto(`/projects/${key}`);
+  const row = page
+    .getByRole("listitem")
+    .filter({ hasText: "Imported mid-flight" });
+  await expect(row).toContainText("unclaimed");
+});

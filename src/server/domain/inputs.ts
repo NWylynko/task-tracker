@@ -147,6 +147,12 @@ export const moveItemInput = z.object({
   key: itemKeySchema,
   to: statusSchema,
   note: noteSchema.optional(),
+  claim: z
+    .boolean()
+    .optional()
+    .describe(
+      "Moving an unclaimed ticket to in_progress claims it for you (default true). Pass false to leave it unclaimed: migrations, or a manager fixing another agent's stage.",
+    ),
 });
 
 export const holdItemInput = z.object({

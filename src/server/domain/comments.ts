@@ -3,7 +3,7 @@ import { comments, items, projects, workRecords } from "@/server/db/schema";
 import { actorConnectionId, type Actor } from "./actor";
 import { DomainError, notFound } from "./errors";
 import { addCommentInput, editCommentInput, postProgressInput } from "./inputs";
-import { assertMayChange, findItemId, lockItem, touchItem } from "./item-store";
+import { findItemId, lockItem, touchItem } from "./item-store";
 import { mutation, parseInput } from "./mutation";
 import { workRef } from "./work";
 
@@ -51,8 +51,10 @@ export async function postProgress(
 ): Promise<CommentResult & { workRef: string | null }> {
   const input = parseInput(postProgressInput, raw);
   return mutation(async (ctx) => {
+    // Any agent may post progress, under its own name: a manager reporting a
+    // merge on another agent's claimed ticket, say. Moves and claims stay
+    // with the claimant.
     const item = await lockItem(ctx.tx, input.key);
-    assertMayChange(item, actor);
     const records = await ctx.tx
       .select()
       .from(workRecords)
