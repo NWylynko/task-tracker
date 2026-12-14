@@ -29,6 +29,10 @@ async function connect(name: string, token?: string) {
     requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
   });
   await client.connect(transport);
+  // Real agents list tools first. The client only validates structured
+  // content against output schemas it has seen, so do the same: without
+  // this, a result that real agents reject passes here (TT-5).
+  await client.listTools();
   clients.push(client);
   return { client, accessToken };
 }

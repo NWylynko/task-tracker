@@ -11,19 +11,34 @@ import {
   WORK_STATES,
 } from "@/lib/enums";
 import { stageLabel } from "@/server/domain/pipeline";
+import type { AllowedMove } from "@/server/domain/pipeline";
 import {
   itemUrl,
+  type ClaimInfo,
   type CommentView,
+  type HoldInfo,
   type ItemDetail,
   type ItemSummary,
   type ProjectSummary,
+  type QuestionView,
+  type RelationView,
   type TimelineEntry,
+  type WorkChip,
+  type WorkRecordView,
 } from "@/server/domain/queries";
+import type { StackNode } from "@/server/domain/work";
 
 /**
  * What MCP tools return: typed structured content (the output schemas
  * below, dates as ISO strings) and a short markdown rendering of the same
  * data for the model to read.
+ *
+ * The generated JSON Schemas forbid additional properties, and MCP clients
+ * reject a whole result that has one. So every `to*Out` mapper below copies
+ * exactly the fields its schema declares, never a spread of a domain
+ * object: domain types gain fields (ids, `*Kind`, timestamps) that must not
+ * leak into structured content (TT-5). tools.ts also strips anything
+ * undeclared before sending, as a backstop.
  */
 
 const iso = z.string().describe("ISO 8601 timestamp");
@@ -92,9 +107,12 @@ const questionOut = z.object({
   askedBy: z.string(),
   askedAt: iso,
   state: z.enum(["open", "answered", "withdrawn"]),
-  answer: z.string().nullable(),
+  answer: z.string().nullable().describe("The answer text, once answered"),
   answeredBy: z.string().nullable(),
+  answeredAt: iso.nullable(),
   withdrawnReason: z.string().nullable(),
+  withdrawnBy: z.string().nullable(),
+  withdrawnAt: iso.nullable(),
 });
 
 const stackLinkOut = z.object({
@@ -124,6 +142,12 @@ const itemRefOut = z.object({
   status,
 });
 
+const relationOut = z.object({
+  kind: z.enum(RELATION_KINDS),
+  direction: z.enum(["outgoing", "incoming"]),
+  item: itemRefOut.extend({ holdKind: z.enum(HOLD_KINDS).nullable() }),
+});
+
 /** An item after a change: its summary, revision and where it can go next. */
 export const itemStateOut = itemOut.extend({
   revision: z.number(),
@@ -135,13 +159,7 @@ export const itemDetailOut = itemStateOut.extend({
   createdBy: z.string(),
   parent: itemRefOut.nullable(),
   children: z.array(itemOut),
-  relations: z.array(
-    z.object({
-      kind: z.enum(RELATION_KINDS),
-      direction: z.enum(["outgoing", "incoming"]),
-      item: itemRefOut.extend({ holdKind: z.enum(HOLD_KINDS).nullable() }),
-    }),
-  ),
+  relations: z.array(relationOut),
   blockedBy: z.array(itemRefOut),
   questions: z.array(questionOut),
   workRecords: z.array(workRecordOut),
@@ -167,12 +185,132 @@ export const timelineEntryOut = z.object({
   comment: commentOut.optional(),
   kind: z.string().optional(),
   actor: z.string().optional(),
+  actorKind: z.enum(ACTOR_KINDS).optional(),
   data: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const stackOut = z.object({
+  focus: z.string(),
+  nodes: z.array(
+    z.object({
+      ref: z.string(),
+      repo: z.string(),
+      branch: z.string(),
+      prNumber: z.number().nullable(),
+      prUrl: z.string().nullable(),
+      prTitle: z.string().nullable(),
+      state: z.enum(WORK_STATES),
+      stackedOn: z.string().nullable(),
+      depth: z.number(),
+      item: itemRefOut,
+    }),
+  ),
 });
 
 /** Dates to ISO strings, as JSON would carry them. */
 export function plain(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value)) as unknown;
+}
+
+function toHoldOut(hold: HoldInfo | null) {
+  return (
+    hold && { kind: hold.kind, reason: hold.reason, at: hold.at, by: hold.by }
+  );
+}
+
+function toClaimOut(claim: ClaimInfo | null) {
+  return (
+    claim && {
+      agent: claim.agent,
+      at: claim.at,
+      connectionName: claim.connectionName,
+      lastActiveAt: claim.lastActiveAt,
+      stale: claim.stale,
+    }
+  );
+}
+
+function toWorkChipOut(work: WorkChip) {
+  return {
+    ref: work.ref,
+    repo: work.repo,
+    branch: work.branch,
+    prNumber: work.prNumber,
+    prUrl: work.prUrl,
+    state: work.state,
+  };
+}
+
+export function toCommentOut(comment: CommentView) {
+  return {
+    id: comment.id,
+    kind: comment.kind,
+    body: comment.body,
+    author: comment.author,
+    authorKind: comment.authorKind,
+    workRef: comment.workRef,
+    createdAt: comment.createdAt,
+    editedAt: comment.editedAt,
+  };
+}
+
+function toQuestionOut(question: QuestionView) {
+  return {
+    number: question.number,
+    body: question.body,
+    askedBy: question.askedBy,
+    askedAt: question.askedAt,
+    state: question.state,
+    answer: question.answer,
+    answeredBy: question.answeredBy,
+    answeredAt: question.answeredAt,
+    withdrawnReason: question.withdrawnReason,
+    withdrawnBy: question.withdrawnBy,
+    withdrawnAt: question.withdrawnAt,
+  };
+}
+
+type StackLink = WorkRecordView["stackedBy"][number];
+
+function toStackLinkOut(link: StackLink) {
+  return { ref: link.ref, itemKey: link.itemKey, state: link.state };
+}
+
+function toWorkRecordOut(record: WorkRecordView) {
+  return {
+    ...toWorkChipOut(record),
+    prTitle: record.prTitle,
+    stackedOn: record.stackedOn && toStackLinkOut(record.stackedOn),
+    stackedBy: record.stackedBy.map(toStackLinkOut),
+    latestProgress:
+      record.latestProgress && toCommentOut(record.latestProgress),
+    updatedAt: record.updatedAt,
+  };
+}
+
+function toItemRefOut(item: {
+  key: string;
+  title: string;
+  status: ItemSummary["status"];
+}) {
+  return { key: item.key, title: item.title, status: item.status };
+}
+
+function toRelationOut(relation: RelationView) {
+  return {
+    kind: relation.kind,
+    direction: relation.direction,
+    item: { ...toItemRefOut(relation.item), holdKind: relation.item.holdKind },
+  };
+}
+
+function toAllowedMoveOut(move: AllowedMove) {
+  return {
+    status: move.status,
+    label: move.label,
+    ok: move.ok,
+    ...(move.reason === undefined ? {} : { reason: move.reason }),
+  };
 }
 
 export function toItemOut(item: ItemSummary) {
@@ -184,13 +322,13 @@ export function toItemOut(item: ItemSummary) {
     priority: item.priority,
     status: item.status,
     url: itemUrl(item.key),
-    hold: item.hold,
-    claim: item.claim,
+    hold: toHoldOut(item.hold),
+    claim: toClaimOut(item.claim),
     labels: item.labels.map((label) => label.name),
     openQuestions: item.openQuestions,
     parentKey: item.parentKey,
-    subItems: item.subItems,
-    work: item.work,
+    subItems: { total: item.subItems.total, live: item.subItems.live },
+    work: item.work.map(toWorkChipOut),
     updatedAt: item.updatedAt,
   };
 }
@@ -199,7 +337,7 @@ export function toItemStateOut(item: ItemDetail) {
   return {
     ...toItemOut(item),
     revision: item.revision,
-    allowedMoves: item.allowedMoves,
+    allowedMoves: item.allowedMoves.map(toAllowedMoveOut),
   };
 }
 
@@ -208,28 +346,60 @@ export function toItemDetailOut(item: ItemDetail, discussion: CommentView[]) {
     ...toItemStateOut(item),
     description: item.description,
     createdBy: item.createdBy,
-    parent: item.parent,
+    parent: item.parent && toItemRefOut(item.parent),
     children: item.children.map(toItemOut),
-    relations: item.relations,
-    blockedBy: item.blockedBy,
-    questions: item.questions,
-    workRecords: item.workRecords,
-    latestProgress: item.latestProgress,
+    relations: item.relations.map(toRelationOut),
+    blockedBy: item.blockedBy.map(toItemRefOut),
+    questions: item.questions.map(toQuestionOut),
+    workRecords: item.workRecords.map(toWorkRecordOut),
+    latestProgress: item.latestProgress && toCommentOut(item.latestProgress),
     progressCount: item.progressCount,
-    recentDiscussion: discussion,
+    recentDiscussion: discussion.map(toCommentOut),
+  };
+}
+
+export function toProjectOut(project: ProjectSummary) {
+  return {
+    key: project.key,
+    name: project.name,
+    description: project.description,
+    repos: [...project.repos],
+    archived: project.archived,
+    counts: { ...project.counts },
+    held: project.held,
+    openQuestions: project.openQuestions,
   };
 }
 
 export function toTimelineOut(entry: TimelineEntry) {
   return entry.type === "comment"
-    ? { type: entry.type, at: entry.at, comment: entry.comment }
+    ? { type: entry.type, at: entry.at, comment: toCommentOut(entry.comment) }
     : {
         type: entry.type,
         at: entry.at,
         kind: entry.kind,
         actor: entry.actor,
+        actorKind: entry.actorKind,
         data: entry.data,
       };
+}
+
+export function toStackOut(stack: { focus: string; nodes: StackNode[] }) {
+  return {
+    focus: stack.focus,
+    nodes: stack.nodes.map((node) => ({
+      ref: node.ref,
+      repo: node.repo,
+      branch: node.branch,
+      prNumber: node.prNumber,
+      prUrl: node.prUrl,
+      prTitle: node.prTitle,
+      state: node.state,
+      stackedOn: node.stackedOn,
+      depth: node.depth,
+      item: toItemRefOut(node.item),
+    })),
+  };
 }
 
 /* --------------------------------------------------------------- markdown */

@@ -72,11 +72,14 @@ import {
   plain,
   projectLine,
   projectOut,
+  stackOut,
   timelineEntryOut,
   timelineMarkdown,
   toItemDetailOut,
   toItemOut,
   toItemStateOut,
+  toProjectOut,
+  toStackOut,
   toTimelineOut,
 } from "./views";
 
@@ -163,6 +166,58 @@ function errorResult(name: string, error: unknown) {
   };
 }
 
+/**
+ * Paths of object keys in `sent` that `kept` (the output schema's parse of
+ * it) dropped: fields a mapper copied that the schema doesn't declare.
+ */
+export function droppedKeys(sent: unknown, kept: unknown, path = ""): string[] {
+  if (Array.isArray(sent) && Array.isArray(kept)) {
+    return sent.flatMap((value, i) =>
+      droppedKeys(value, kept[i], `${path}/${String(i)}`),
+    );
+  }
+  if (
+    sent === null ||
+    kept === null ||
+    typeof sent !== "object" ||
+    typeof kept !== "object"
+  ) {
+    return [];
+  }
+  const keptObject = kept as Record<string, unknown>;
+  return Object.entries(sent as Record<string, unknown>).flatMap(
+    ([key, value]) =>
+      key in keptObject
+        ? droppedKeys(value, keptObject[key], `${path}/${key}`)
+        : [`${path}/${key}`],
+  );
+}
+
+/**
+ * Structured content exactly as the output schema declares it. Undeclared
+ * fields would make clients reject the whole result (TT-5), so they are
+ * stripped and logged in production; anywhere else they throw, so tests
+ * catch a mapper that copies too much.
+ */
+export function structuredOutput(
+  name: string,
+  schema: z.ZodObject,
+  data: unknown,
+): Record<string, unknown> {
+  const sent = plain(data);
+  const kept = schema.parse(sent);
+  const dropped = droppedKeys(sent, kept);
+  if (dropped.length > 0) {
+    if (process.env.NODE_ENV !== "production") {
+      throw new Error(
+        `${name} output has fields its schema doesn't declare: ${dropped.join(", ")}`,
+      );
+    }
+    logger.warn({ tool: name, dropped }, "MCP output had undeclared fields");
+  }
+  return kept;
+}
+
 async function discussionOf(key: string): Promise<CommentView[]> {
   const { entries } = await getTimeline(db(), key, {
     include: ["comments"],
@@ -207,7 +262,7 @@ export function registerTools(server: McpServer, connection: Connection) {
           const { text, data } = await run(args);
           return {
             content: [{ type: "text" as const, text }],
-            structuredContent: plain(data) as Record<string, unknown>,
+            structuredContent: structuredOutput(name, config.output, data),
           };
         } catch (error) {
           return errorResult(name, error);
@@ -262,7 +317,7 @@ export function registerTools(server: McpServer, connection: Connection) {
           projects.length === 0
             ? "No projects yet. The owner creates them (or use manage_project)."
             : projects.map(projectLine).join("\n"),
-        data: { projects },
+        data: { projects: projects.map(toProjectOut) },
       };
     },
   );
@@ -543,7 +598,12 @@ export function registerTools(server: McpServer, connection: Connection) {
         text: result.created
           ? `Linked: ${result.from} ${result.kind} ${result.to}.`
           : `Already linked: ${result.from} ${result.kind} ${result.to}.`,
-        data: { ...result, changed: result.created },
+        data: {
+          from: result.from,
+          to: result.to,
+          kind: result.kind,
+          changed: result.created,
+        },
       };
     },
   );
@@ -563,7 +623,12 @@ export function registerTools(server: McpServer, connection: Connection) {
         text: result.removed
           ? `Unlinked ${result.from} ${result.kind} ${result.to}.`
           : `There was no ${result.kind} link from ${result.from} to ${result.to}.`,
-        data: { ...result, changed: result.removed },
+        data: {
+          from: result.from,
+          to: result.to,
+          kind: result.kind,
+          changed: result.removed,
+        },
       };
     },
   );
@@ -805,27 +870,7 @@ export function registerTools(server: McpServer, connection: Connection) {
       description:
         "The whole stack around a branch or PR, across tickets, base first: what it is based on, and everything stacked on it that needs a rebase when it merges.",
       input: getStackInput,
-      output: z.object({
-        focus: z.string(),
-        nodes: z.array(
-          z.object({
-            ref: z.string(),
-            repo: z.string(),
-            branch: z.string(),
-            prNumber: z.number().nullable(),
-            prUrl: z.string().nullable(),
-            prTitle: z.string().nullable(),
-            state: z.string(),
-            stackedOn: z.string().nullable(),
-            depth: z.number(),
-            item: z.object({
-              key: z.string(),
-              title: z.string(),
-              status: z.string(),
-            }),
-          }),
-        ),
-      }),
+      output: stackOut,
       annotations: READ,
     },
     async (args) => {
@@ -836,7 +881,7 @@ export function registerTools(server: McpServer, connection: Connection) {
             `${"  ".repeat(node.depth)}- ${node.ref === stack.focus ? "**" : ""}${node.ref}${node.ref === stack.focus ? "**" : ""} ${node.state} — ${node.item.key} ${node.item.title} (${node.item.status})`,
         )
         .join("\n");
-      return { text, data: stack };
+      return { text, data: toStackOut(stack) };
     },
   );
 
