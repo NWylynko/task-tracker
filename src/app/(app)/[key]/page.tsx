@@ -105,7 +105,7 @@ async function Item({
   );
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-6 px-3 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:grid-rows-[auto_auto_1fr]">
+    <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-6 px-3 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:grid-rows-[auto_auto_1fr]">
       {/* Header */}
       <div className="flex flex-col gap-3 lg:col-start-1">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -265,7 +265,7 @@ async function Item({
           <p>
             Updated <RelativeTime date={item.updatedAt} />
           </p>
-          <p className="font-mono">{item.url}</p>
+          <p className="font-mono break-all">{item.url}</p>
         </div>
       </aside>
 
@@ -390,7 +390,7 @@ async function Item({
 
 function ItemSkeleton() {
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-6 px-3 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+    <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-6 px-3 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <div className="flex flex-col gap-4">
         <Skeleton className="h-4 w-32" />
         <Skeleton className="h-8 w-3/4" />
