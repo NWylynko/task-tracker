@@ -157,7 +157,10 @@ docker run --rm --env-file tracker.env ghcr.io/nwylynko/task-tracker:main node m
 docker run -d -p 3000:3000 --env-file tracker.env ghcr.io/nwylynko/task-tracker:main
 ```
 
-`/healthz` answers when the server is up; `/readyz` also checks the database.
+`/healthz` answers when the server is up, with the commit it was built from
+(`{"status":"ok","version":"<short sha>","builtAt":"<iso>"}`; `dev` outside
+an image build); `/readyz` also checks the database. Settings shows the same
+version, linked to the commit.
 
 ### 4. Cloudflare Access
 

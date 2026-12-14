@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.0.0
+version: 1.1.0
 ---
 
 # Working in the task tracker
@@ -26,15 +26,15 @@ to your connection's name, except for `claim_item`, where it is required.
 
 `backlog` → `triaged` → `todo` → `in_progress` → `in_pr` → `in_review` → `live`
 
-| Stage         | Means                                                | Who moves it there, and when                                   |
-| ------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
-| `backlog`     | A raw issue: bug report, feature request or idea     | Anyone creating an item (`create_item` defaults here)          |
-| `triaged`     | A well-defined ticket; may still have open questions | The triaging agent, with `triage_item`                         |
-| `todo`        | Ready to work: no open questions                     | `triage_item` with `ready: true`, or `move_item` once answered |
-| `in_progress` | Claimed and being worked on                          | You, with `claim_item` and `start: true`                       |
-| `in_pr`       | A PR is open; CI and self-review in progress         | You, as soon as the PR opens                                   |
-| `in_review`   | Ready for the owner's review                         | You, once CI is green and you've reviewed your own diff        |
-| `live`        | Merged and deployed                                  | You, after the merge has deployed                              |
+| Stage         | Means                                                | Who moves it there, and when                                         |
+| ------------- | ---------------------------------------------------- | -------------------------------------------------------------------- |
+| `backlog`     | A raw issue: bug report, feature request or idea     | Anyone creating an item (`create_item` defaults here)                |
+| `triaged`     | A well-defined ticket; may still have open questions | The triaging agent, with `triage_item`                               |
+| `todo`        | Ready to work: no open questions                     | `triage_item` with `ready: true`, or `move_item` once answered       |
+| `in_progress` | Claimed and being worked on                          | You, with `claim_item` and `start: true`                             |
+| `in_pr`       | A PR is open; CI and self-review in progress         | You, as soon as the PR opens                                         |
+| `in_review`   | Ready for the owner's review                         | You, once CI is green and you've reviewed your own diff              |
+| `live`        | Merged and deployed                                  | You, once `/healthz` reports a version at or after your merge commit |
 
 Moves can skip stages and go backwards (for example `in_review` →
 `in_progress` when the owner asks for changes). Add a `note` to say why.
@@ -184,6 +184,7 @@ on it; don't retry the same call unchanged. Common ones:
    summarising the change.
 8. The owner asks for changes → `move_item` back to `in_progress`, fix,
    push, `post_progress`, then `in_review` again.
-9. Merged and deployed → `record_work` `state: "merged"`, `move_item` to
+9. Merged, and `/healthz` reports the merge commit (or a later one) as its
+   `version` → `record_work` `state: "merged"`, `move_item` to
    `live` (this releases the claim). If anything was stacked on it,
    `get_stack` and rebase it (section 7).

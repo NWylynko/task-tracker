@@ -21,6 +21,8 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# The commit being built, reported by /healthz and Settings (CI passes it).
+ARG GIT_SHA=""
 RUN pnpm build && pnpm build:migrate
 
 FROM node:${NODE_VERSION}-slim AS runtime

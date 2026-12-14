@@ -10,6 +10,7 @@ import { LabelSettings } from "@/components/settings/label-settings";
 import { ProjectSettings } from "@/components/settings/project-settings";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { commitUrl, currentBuild } from "@/lib/build-info";
 import { listConnections } from "@/server/auth/agents/connections";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
@@ -65,7 +66,48 @@ export default function SettingsPage() {
           <Labels />
         </Suspense>
       </section>
+      <section
+        className="flex flex-col gap-3"
+        aria-labelledby="settings-version"
+      >
+        <h2 id="settings-version" className="font-medium">
+          Version
+        </h2>
+        <Version />
+      </section>
     </div>
+  );
+}
+
+/** The running build, inlined at build time (no request data needed). */
+function Version() {
+  const build = currentBuild();
+  const url = commitUrl(build);
+  return (
+    <p className="text-sm text-muted-foreground" data-testid="app-version">
+      Running{" "}
+      {url ? (
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="font-mono text-foreground underline underline-offset-4"
+        >
+          {build.version}
+        </a>
+      ) : (
+        <span className="font-mono text-foreground">{build.version}</span>
+      )}
+      {build.builtAt && (
+        <>
+          , built{" "}
+          <time dateTime={build.builtAt}>
+            {build.builtAt.slice(0, 16).replace("T", " ")} UTC
+          </time>
+        </>
+      )}
+      .
+    </p>
   );
 }
 

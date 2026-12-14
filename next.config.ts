@@ -11,6 +11,12 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
+  // Which commit is running (src/lib/build-info.ts). The image build passes
+  // GIT_SHA; without it the version reads `dev`.
+  env: {
+    APP_GIT_SHA: process.env.GIT_SHA ?? "",
+    APP_BUILT_AT: new Date().toISOString(),
+  },
   // SKILL.md is read at runtime by the MCP server and /skill.md.
   outputFileTracingIncludes: {
     "/mcp": ["./skill/**"],

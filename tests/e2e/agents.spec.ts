@@ -92,3 +92,9 @@ test("/mcp challenges requests without a token", async () => {
     'resource_metadata="',
   );
 });
+
+test("Settings shows the running version", async ({ page }) => {
+  await page.goto("/settings");
+  const version = page.getByRole("region", { name: "Version" });
+  await expect(version).toContainText(/Running (dev|[0-9a-f]{7}), built /);
+});
