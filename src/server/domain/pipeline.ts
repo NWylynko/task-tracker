@@ -1,8 +1,4 @@
-import {
-  ITEM_STATUSES,
-  type HoldKind,
-  type ItemStatus,
-} from "@/server/db/schema";
+import { ITEM_STATUSES, type HoldKind, type ItemStatus } from "@/lib/enums";
 import type { Actor } from "./actor";
 
 /**

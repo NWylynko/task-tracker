@@ -19,7 +19,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "db:studio": "drizzle-kit studio",
-    "check": "pnpm lint && pnpm typecheck && pnpm format:check && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm format:check && pnpm test",
+    "db:seed": "tsx --env-file-if-exists=.env.local --tsconfig tsconfig.json scripts/seed.ts"
   },
   "dependencies": {
     "@better-auth/core": "^1.7.30",
@@ -31,6 +32,7 @@
     "better-auth": "^1.7.30",
     "better-call": "^1.4.9",
     "class-variance-authority": "^0.7.1",
+    "cmdk": "^1.1.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
@@ -59,7 +61,9 @@
     "@modelcontextprotocol/client": "^2.5.0",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/turbopack": "4.3.3",
+    "@tailwindcss/typography": "^0.5.20",
     "@testcontainers/postgresql": "^12.2.2",
+    "@types/mdast": "^4.0.4",
     "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",

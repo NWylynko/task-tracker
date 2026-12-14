@@ -1,0 +1,225 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { STATUS_META } from "@/lib/display";
+import { ITEM_STATUSES, type ItemStatus } from "@/lib/enums";
+
+const RELATION_PHRASES: Record<string, Record<string, string>> = {
+  blocks: { outgoing: "blocks", incoming: "is blocked by" },
+  related: { outgoing: "is related to", incoming: "is related to" },
+  duplicate: { outgoing: "is a duplicate of", incoming: "is duplicated by" },
+};
+
+function str(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  return "";
+}
+
+function stage(value: unknown): string {
+  return ITEM_STATUSES.includes(value as ItemStatus)
+    ? STATUS_META[value as ItemStatus].label
+    : str(value);
+}
+
+function KeyLink({ value }: { value: unknown }) {
+  const key = str(value);
+  return (
+    <Link
+      href={`/${key}`}
+      className="font-mono text-xs text-foreground hover:underline"
+    >
+      {key}
+    </Link>
+  );
+}
+
+function Note({ value }: { value: unknown }) {
+  const text = str(value);
+  return text ? <span className="text-foreground/80">: {text}</span> : null;
+}
+
+type Change = { from: unknown; to: unknown };
+
+function describeChanges(changes: Record<string, Change>): ReactNode[] {
+  const parts: ReactNode[] = [];
+  for (const [field, change] of Object.entries(changes)) {
+    switch (field) {
+      case "title":
+        parts.push(
+          <span key={field}>renamed it from “{str(change.from)}”</span>,
+        );
+        break;
+      case "description":
+        parts.push(<span key={field}>edited the description</span>);
+        break;
+      case "parent":
+        parts.push(
+          change.to ? (
+            <span key={field}>
+              set the parent to <KeyLink value={change.to} />
+            </span>
+          ) : (
+            <span key={field}>
+              removed the parent <KeyLink value={change.from} />
+            </span>
+          ),
+        );
+        break;
+      default:
+        parts.push(
+          <span key={field}>
+            changed {field} from {str(change.from) || "none"} to{" "}
+            {str(change.to) || "none"}
+          </span>,
+        );
+    }
+  }
+  return parts;
+}
+
+function join(parts: ReactNode[]): ReactNode {
+  return parts.flatMap((part, index) =>
+    index === 0 ? [part] : [<span key={`sep-${String(index)}`}>, </span>, part],
+  );
+}
+
+/** One activity entry as a sentence fragment following the actor's name. */
+export function describeActivity(
+  kind: string,
+  data: Record<string, unknown>,
+): ReactNode {
+  switch (kind) {
+    case "created":
+      return <>created it in {stage(data.status)}</>;
+    case "updated":
+      return join(
+        describeChanges((data.changes ?? {}) as Record<string, Change>),
+      );
+    case "labels_changed": {
+      const added = (data.added ?? []) as string[];
+      const removed = (data.removed ?? []) as string[];
+      return join([
+        ...(added.length
+          ? [<span key="a">added {added.join(", ")}</span>]
+          : []),
+        ...(removed.length
+          ? [<span key="r">removed {removed.join(", ")}</span>]
+          : []),
+      ]);
+    }
+    case "moved":
+      return (
+        <>
+          moved it from {stage(data.from)} to{" "}
+          <span className="font-medium text-foreground">{stage(data.to)}</span>
+          <Note value={data.note} />
+        </>
+      );
+    case "held":
+      return (
+        <>
+          {data.kind === "parked" ? "parked it" : "canceled it"}
+          {data.duplicateOf ? (
+            <>
+              {" "}
+              as a duplicate of <KeyLink value={data.duplicateOf} />
+            </>
+          ) : null}
+          <Note value={data.reason} />
+        </>
+      );
+    case "hold_lifted":
+      return (
+        <>
+          {data.kind === "parked" ? "unparked it" : "lifted the cancel"}, back
+          in {stage(data.status)}
+          <Note value={data.note} />
+        </>
+      );
+    case "claimed":
+      return <>claimed it{data.reason ? ` (${str(data.reason)})` : ""}</>;
+    case "released":
+      return (
+        <>
+          released {str(data.agent)}&apos;s claim
+          {data.reason
+            ? ` (${str(data.reason)})`
+            : data.forced
+              ? " (forced)"
+              : ""}
+          <Note value={data.note} />
+        </>
+      );
+    case "question_asked":
+      return <>asked Q{str(data.number)}</>;
+    case "question_answered":
+      return (
+        <>
+          {data.relayed
+            ? "relayed the owner's answer to"
+            : data.edited
+              ? "edited the answer to"
+              : "answered"}{" "}
+          Q{str(data.number)}
+        </>
+      );
+    case "question_withdrawn":
+      return (
+        <>
+          withdrew Q{str(data.number)}
+          <Note value={data.reason} />
+        </>
+      );
+    case "relation_added":
+    case "relation_removed":
+      return (
+        <>
+          {kind === "relation_added" ? "noted this" : "removed the link: this"}{" "}
+          {RELATION_PHRASES[str(data.kind)]?.[str(data.direction)] ??
+            str(data.kind)}{" "}
+          <KeyLink value={data.other} />
+        </>
+      );
+    case "work_recorded":
+      return (
+        <>
+          recorded{" "}
+          <span className="font-mono text-xs text-foreground">
+            {str(data.ref)}
+          </span>
+          {data.stackedOn ? (
+            <>
+              {" "}
+              stacked on{" "}
+              <span className="font-mono text-xs text-foreground">
+                {str(data.stackedOn)}
+              </span>
+            </>
+          ) : null}
+        </>
+      );
+    case "work_updated": {
+      const changes = (data.changes ?? {}) as Record<string, Change>;
+      const parts = Object.entries(changes).map(([field, change]) => {
+        if (field === "pr")
+          return <span key={field}>opened PR #{str(change.to)}</span>;
+        if (field === "state")
+          return <span key={field}>marked it {str(change.to)}</span>;
+        return (
+          <span key={field}>restacked it on {str(change.to) || "nothing"}</span>
+        );
+      });
+      return (
+        <>
+          updated{" "}
+          <span className="font-mono text-xs text-foreground">
+            {str(data.ref)}
+          </span>
+          : {join(parts)}
+        </>
+      );
+    }
+    default:
+      return kind.replaceAll("_", " ");
+  }
+}

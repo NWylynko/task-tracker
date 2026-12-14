@@ -1,0 +1,126 @@
+import {
+  CheckSquareIcon,
+  PauseCircleIcon,
+  PlusIcon,
+  SettingsIcon,
+  XCircleIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { Suspense } from "react";
+import { CreateProjectDialog } from "@/components/create-project-dialog";
+import { NavLink } from "@/components/nav-links";
+import { ThemeToggle } from "@/components/theme-toggle";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupAction,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarRail,
+} from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
+import { getOwner } from "@/server/auth/session";
+import { db } from "@/server/db/client";
+import { listProjects } from "@/server/domain/queries";
+
+async function ProjectLinks() {
+  await getOwner();
+  const projects = await listProjects(db());
+  if (projects.length === 0) {
+    return (
+      <p className="px-2 py-1 text-xs text-muted-foreground">
+        No projects yet.
+      </p>
+    );
+  }
+  return projects.map((project) => {
+    const active = Object.entries(project.counts)
+      .filter(([status]) => status !== "live")
+      .reduce((sum, [, value]) => sum + value, 0);
+    return (
+      <NavLink
+        key={project.key}
+        href={`/projects/${project.key}`}
+        match="prefix"
+        icon={
+          <span className="flex size-5 items-center justify-center rounded bg-muted font-mono text-[0.6rem] font-semibold">
+            {project.key.slice(0, 2)}
+          </span>
+        }
+        badge={active > 0 ? active : null}
+      >
+        {project.name}
+      </NavLink>
+    );
+  });
+}
+
+export function AppSidebar() {
+  return (
+    <Sidebar collapsible="offcanvas">
+      <SidebarHeader>
+        <Link
+          href="/"
+          className="flex items-center gap-2 px-2 py-1.5 font-semibold"
+        >
+          <CheckSquareIcon className="size-5" />
+          Task Tracker
+        </Link>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>Projects</SidebarGroupLabel>
+          <CreateProjectDialog
+            trigger={
+              <SidebarGroupAction title="New project">
+                <PlusIcon /> <span className="sr-only">New project</span>
+              </SidebarGroupAction>
+            }
+          />
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <Suspense
+                fallback={["w-3/4", "w-2/3", "w-1/2"].map((width) => (
+                  <div key={width} className="flex h-8 items-center gap-2 px-2">
+                    <Skeleton className="size-5 rounded" />
+                    <Skeleton className={`h-4 ${width}`} />
+                  </div>
+                ))}
+              >
+                <ProjectLinks />
+              </Suspense>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup>
+          <SidebarGroupLabel>On hold</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <NavLink href="/parked" icon={<PauseCircleIcon />}>
+                Parked
+              </NavLink>
+              <NavLink href="/canceled" icon={<XCircleIcon />}>
+                Canceled
+              </NavLink>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <div className="flex items-center justify-between">
+          <SidebarMenu className="flex-1">
+            <NavLink href="/settings" icon={<SettingsIcon />} match="prefix">
+              Settings
+            </NavLink>
+          </SidebarMenu>
+          <ThemeToggle />
+        </div>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  );
+}

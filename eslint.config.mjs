@@ -41,6 +41,11 @@ export default defineConfig([
       "@typescript-eslint/consistent-type-imports": "off",
     },
   },
+  {
+    // Playwright fixtures call their own `use`, not React's.
+    files: ["tests/e2e/**"],
+    rules: { "react-hooks/rules-of-hooks": "off" },
+  },
   globalIgnores([
     ".next/**",
     "out/**",

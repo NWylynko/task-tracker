@@ -1,0 +1,74 @@
+import { defineConfig, devices } from "@playwright/test";
+import {
+  AUDIENCE,
+  BASE_URL,
+  DATABASE_URL,
+  E2E_PORT,
+  STUB_URL,
+  TEAM_DOMAIN,
+} from "./tests/e2e/support/settings";
+
+/**
+ * End-to-end tests against the production (standalone) build. Cloudflare Access is replaced
+ * by a local stub that signs tokens with a throwaway key (tests/e2e/support).
+ *
+ *   pnpm build && pnpm test:e2e
+ */
+export default defineConfig({
+  testDir: "tests/e2e",
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
+  ...(process.env.CI ? { workers: 2 } : {}),
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  timeout: process.env.CI ? 60_000 : 30_000,
+  expect: { timeout: 10_000 },
+  use: {
+    baseURL: BASE_URL,
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+  projects: [
+    {
+      name: "desktop",
+      use: { ...devices["Desktop Chrome"] },
+      testIgnore: /mobile\.spec\.ts/,
+    },
+    {
+      name: "mobile",
+      use: { ...devices["Pixel 7"] },
+      testMatch: /mobile\.spec\.ts/,
+    },
+  ],
+  webServer: [
+    {
+      command: "pnpm exec tsx tests/e2e/support/access-stub.ts",
+      url: `${STUB_URL}/healthz`,
+      reuseExistingServer: false,
+      stdout: "pipe",
+      timeout: 60_000,
+    },
+    {
+      // The standalone server, as in the image (no .env files are loaded).
+      command:
+        "cp -R .next/static .next/standalone/.next/ && cp -R public .next/standalone/ && node .next/standalone/server.js",
+      url: `${BASE_URL}/healthz`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: {
+        NODE_ENV: "production",
+        PORT: String(E2E_PORT),
+        HOSTNAME: "127.0.0.1",
+        AUTH_DEV_BYPASS: "false",
+        DATABASE_URL,
+        PUBLIC_URL: BASE_URL,
+        BETTER_AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-e2e",
+        CF_ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
+        CF_ACCESS_AUD: AUDIENCE,
+        CF_ACCESS_CERTS_URL: `${STUB_URL}/cdn-cgi/access/certs`,
+        OWNER_NAME: "Owner",
+        LOG_LEVEL: "warn",
+      },
+    },
+  ],
+});

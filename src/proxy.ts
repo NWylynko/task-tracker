@@ -28,7 +28,12 @@ export async function proxy(request: NextRequest) {
       error instanceof AccessDeniedError
         ? error.message
         : "access check failed";
-    logger.warn({ path: pathname, reason }, "request denied");
+    if (error instanceof AccessDeniedError) {
+      logger.warn({ path: pathname, reason }, "request denied");
+    } else {
+      // Fail closed, but loudly: usually missing or invalid configuration.
+      logger.error({ err: error, path: pathname }, "access check failed");
+    }
     const wantsJson =
       pathname.startsWith("/api/") ||
       request.headers.get("accept")?.includes("application/json") === true;

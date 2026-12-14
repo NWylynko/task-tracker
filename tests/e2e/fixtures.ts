@@ -1,0 +1,90 @@
+import { test as base, expect, type Page } from "@playwright/test";
+import { E2E_PORT, OWNER_EMAIL, STUB_URL } from "./support/settings";
+
+export async function accessToken(
+  options: { email?: string; expired?: boolean } = {},
+) {
+  const url = new URL("/token", STUB_URL);
+  url.searchParams.set("email", options.email ?? OWNER_EMAIL);
+  if (options.expired) url.searchParams.set("expired", "1");
+  const response = await fetch(url);
+  return response.text();
+}
+
+/** A project key no other test uses, so tests can run in parallel. */
+export function uniqueKey(prefix = "E") {
+  const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  let key = prefix;
+  for (let index = 0; index < 5; index += 1)
+    key += letters.charAt(Math.floor(Math.random() * letters.length));
+  return key;
+}
+
+/** Every page starts signed in, as Cloudflare Access would leave it. */
+export const test = base.extend({
+  context: async ({ context }, use) => {
+    await context.addCookies([
+      {
+        name: "CF_Authorization",
+        value: await accessToken(),
+        domain: "127.0.0.1",
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    await use(context);
+  },
+});
+
+export { expect };
+
+/** Creates a project through the UI and lands on its board. */
+export async function createProject(
+  page: Page,
+  key: string,
+  name = `Project ${key}`,
+) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill(name);
+  await dialog.getByLabel("Key").fill(key);
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${key}$`));
+  await expect(
+    page.getByRole("heading", { name: new RegExp(name) }),
+  ).toBeVisible();
+}
+
+/** Creates an item from the board's "New item" dialog; returns its key. */
+export async function createItem(
+  page: Page,
+  title: string,
+  options: {
+    start?: "Backlog (raw issue)" | "Triaged (ready ticket)" | "Todo";
+    description?: string;
+  } = {},
+) {
+  await page.getByRole("button", { name: "New item" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title").fill(title);
+  if (options.description)
+    await dialog.getByLabel("Description").fill(options.description);
+  if (options.start) {
+    await dialog
+      .getByRole("combobox")
+      .filter({ hasText: "Backlog (raw issue)" })
+      .click();
+    await page.getByRole("option", { name: options.start }).click();
+  }
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toBeHidden();
+  const row = page.getByRole("link", { name: title });
+  await expect(row).toBeVisible();
+  const href = await row.getAttribute("href");
+  if (!href) throw new Error("item link has no href");
+  return href.slice(1);
+}
+
+export const PORT = E2E_PORT;

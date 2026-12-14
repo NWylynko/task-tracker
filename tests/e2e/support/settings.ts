@@ -1,0 +1,11 @@
+/** Shared settings for the end-to-end run (Playwright config, stub, fixtures). */
+export const E2E_PORT = Number(process.env.E2E_PORT ?? 3100);
+export const STUB_PORT = Number(process.env.E2E_STUB_PORT ?? 3999);
+export const BASE_URL = `http://127.0.0.1:${String(E2E_PORT)}`;
+export const STUB_URL = `http://127.0.0.1:${String(STUB_PORT)}`;
+export const TEAM_DOMAIN = "e2e.cloudflareaccess.com";
+export const AUDIENCE = "e2e-audience";
+export const OWNER_EMAIL = "owner@example.com";
+export const DATABASE_URL =
+  process.env.E2E_DATABASE_URL ??
+  "postgres://tracker:tracker@localhost:5432/tracker_e2e";

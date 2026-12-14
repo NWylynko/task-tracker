@@ -1,0 +1,45 @@
+import type { ReactNode } from "react";
+import { Suspense } from "react";
+import { AppSidebar } from "@/components/app-sidebar";
+import { CommandPalette } from "@/components/command-palette";
+import { Separator } from "@/components/ui/separator";
+import {
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
+import { getOwner } from "@/server/auth/session";
+import { db } from "@/server/db/client";
+import { listProjects } from "@/server/domain/queries";
+
+async function Palette() {
+  await getOwner();
+  const projects = await listProjects(db());
+  return (
+    <CommandPalette
+      projects={projects.map(({ key, name }) => ({ key, name }))}
+    />
+  );
+}
+
+export default function AppLayout({ children }: { children: ReactNode }) {
+  return (
+    <SidebarProvider>
+      <AppSidebar />
+      <SidebarInset>
+        <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+          <SidebarTrigger className="-ml-1" />
+          <Separator
+            orientation="vertical"
+            className="mr-1 data-[orientation=vertical]:h-4"
+          />
+          <Suspense fallback={<Skeleton className="h-8 w-64" />}>
+            <Palette />
+          </Suspense>
+        </header>
+        <div className="flex flex-1 flex-col">{children}</div>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}

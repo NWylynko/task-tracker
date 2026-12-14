@@ -1,0 +1,70 @@
+import Link from "next/link";
+import {
+  ClaimBadge,
+  LabelPill,
+  PriorityIcon,
+  QuestionBadge,
+  RelativeTime,
+  StatusIcon,
+  TypeIcon,
+  WorkChipView,
+} from "@/components/item-meta";
+import type { ItemSummary } from "@/server/domain/queries";
+
+export function ItemRow({
+  item,
+  showStatus = false,
+}: {
+  item: ItemSummary;
+  showStatus?: boolean;
+}) {
+  const prs = item.work.filter((chip) => chip.prNumber !== null);
+  const chips =
+    prs.length > 0 ? prs : item.work.filter((chip) => chip.state === "open");
+  return (
+    <li className="group relative flex items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0 hover:bg-muted/50 sm:px-4">
+      <PriorityIcon priority={item.priority} />
+      <span className="hidden w-[4.5rem] shrink-0 font-mono text-xs text-muted-foreground sm:inline">
+        {item.key}
+      </span>
+      {showStatus ? <StatusIcon status={item.status} /> : null}
+      <TypeIcon type={item.type} className="hidden sm:block" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+        <Link
+          href={`/${item.key}`}
+          className="truncate font-medium after:absolute after:inset-0"
+        >
+          <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground sm:hidden">
+            {item.key}
+          </span>
+          {item.title}
+        </Link>
+        <div className="relative z-10 flex flex-wrap items-center gap-1.5 sm:ml-auto sm:shrink-0 sm:flex-nowrap">
+          {item.subItems.total > 0 ? (
+            <span
+              className="text-xs text-muted-foreground tabular-nums"
+              title="Sub-items live / total"
+            >
+              {item.subItems.live}/{item.subItems.total}
+            </span>
+          ) : null}
+          <QuestionBadge count={item.openQuestions} />
+          {item.labels.map((label) => (
+            <span key={label.name} className="hidden md:inline-flex">
+              <LabelPill name={label.name} color={label.color} />
+            </span>
+          ))}
+          {chips.slice(0, 2).map((chip) => (
+            <WorkChipView key={chip.ref} chip={chip} compact />
+          ))}
+          <ClaimBadge claim={item.claim} />
+          <RelativeTime
+            date={item.updatedAt}
+            compact
+            className="hidden w-12 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums lg:inline"
+          />
+        </div>
+      </div>
+    </li>
+  );
+}

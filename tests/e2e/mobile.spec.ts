@@ -1,0 +1,28 @@
+import { createItem, createProject, expect, test, uniqueKey } from "./fixtures";
+
+test("answering a question from a phone", async ({ page }) => {
+  const key = uniqueKey();
+  await createProject(page, key, `Phone ${key}`);
+  const itemKey = await createItem(page, "Check the signup copy");
+  await page.goto(`/${itemKey}`);
+  await page.getByRole("button", { name: "Add question" }).click();
+  await page
+    .getByLabel("Questions", { exact: true })
+    .fill("Formal or casual tone?");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Add question" })
+    .click();
+
+  // Navigate there the way you would on a phone: through the sidebar sheet.
+  await page.goto("/");
+  await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+  await page.getByRole("link", { name: `Phone ${key}` }).click();
+  await page.getByRole("link", { name: "Check the signup copy" }).click();
+
+  const question = page.getByTestId("question-1");
+  await expect(question).toBeInViewport();
+  await question.getByLabel("Answer to Q1").fill("Casual.");
+  await question.getByRole("button", { name: "Answer" }).click();
+  await expect(question).toBeHidden();
+});

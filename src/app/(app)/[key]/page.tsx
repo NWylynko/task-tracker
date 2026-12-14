@@ -1,0 +1,390 @@
+import {
+  ActivityIcon,
+  CircleHelpIcon,
+  OctagonAlertIcon,
+  PauseCircleIcon,
+  PlusIcon,
+  XCircleIcon,
+} from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
+import { ItemRow } from "@/components/board/item-row";
+import { CreateItemDialog } from "@/components/create-item-dialog";
+import { RelativeTime, StatusIcon } from "@/components/item-meta";
+import { Markdown } from "@/components/markdown";
+import { ClaimCard } from "@/components/item/claim-card";
+import { CommentBox } from "@/components/item/comment-box";
+import { DescriptionEditor } from "@/components/item/description-editor";
+import { HoldMenu, LiftHoldButton } from "@/components/item/hold-controls";
+import { Properties } from "@/components/item/properties";
+import {
+  AskQuestions,
+  EditAnswer,
+  OpenQuestion,
+} from "@/components/item/questions";
+import { Relations } from "@/components/item/relations";
+import { Timeline } from "@/components/item/timeline";
+import { TitleEditor } from "@/components/item/title-editor";
+import { WorkRecords } from "@/components/item/work-records";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { getOwner } from "@/server/auth/session";
+import { db } from "@/server/db/client";
+import { DomainError } from "@/server/domain/errors";
+import { isItemKey } from "@/server/domain/keys";
+import { getItemDetail, listLabels } from "@/server/domain/queries";
+
+export async function generateMetadata({
+  params,
+}: PageProps<"/[key]">): Promise<Metadata> {
+  const { key } = await params;
+  return { title: key.toUpperCase() };
+}
+
+export default function ItemPage({
+  params,
+  searchParams,
+}: PageProps<"/[key]">) {
+  return (
+    <Suspense fallback={<ItemSkeleton />}>
+      <Item params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+function Section({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-2" aria-label={title}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium text-muted-foreground">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+async function Item({
+  params,
+  searchParams,
+}: Pick<PageProps<"/[key]">, "params" | "searchParams">) {
+  const owner = await getOwner();
+  const { key: rawKey } = await params;
+  const { history } = await searchParams;
+  if (!isItemKey(rawKey.toUpperCase())) notFound();
+  const tx = db();
+  let item;
+  try {
+    item = await getItemDetail(tx, rawKey, owner);
+  } catch (error) {
+    if (error instanceof DomainError && error.code === "not_found") notFound();
+    throw error;
+  }
+  const allLabels = await listLabels(tx);
+  const open = item.questions.filter((question) => question.state === "open");
+  const settled = item.questions.filter(
+    (question) => question.state !== "open",
+  );
+
+  return (
+    <div className="mx-auto grid w-full max-w-6xl gap-6 px-3 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:grid-rows-[auto_auto_1fr]">
+      {/* Header */}
+      <div className="flex flex-col gap-3 lg:col-start-1">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Link
+            href={`/projects/${item.projectKey}`}
+            className="hover:underline"
+          >
+            {item.projectKey}
+          </Link>
+          <span>/</span>
+          <span className="font-mono text-xs">{item.key}</span>
+          <StatusIcon status={item.status} className="ml-1" />
+          <div className="ml-auto">
+            {item.hold ? null : <HoldMenu itemKey={item.key} />}
+          </div>
+        </div>
+        {item.hold ? (
+          <Alert
+            data-testid="hold-banner"
+            className={
+              item.hold.kind === "canceled"
+                ? "border-destructive/40"
+                : "border-amber-500/40"
+            }
+          >
+            {item.hold.kind === "parked" ? (
+              <PauseCircleIcon />
+            ) : (
+              <XCircleIcon />
+            )}
+            <AlertTitle>
+              {item.hold.kind === "parked" ? "Parked" : "Canceled"}
+              {item.hold.by ? ` by ${item.hold.by}` : ""}
+              {item.hold.at ? (
+                <>
+                  {" "}
+                  · <RelativeTime date={item.hold.at} className="font-normal" />
+                </>
+              ) : null}
+            </AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center gap-3">
+              <span className="flex-1">{item.hold.reason}</span>
+              <LiftHoldButton itemKey={item.key} kind={item.hold.kind} />
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <TitleEditor
+          itemKey={item.key}
+          title={item.title}
+          revision={item.revision}
+        />
+      </div>
+
+      {/* Questions and the latest progress: first on mobile */}
+      <div className="flex flex-col gap-4 empty:hidden lg:col-start-1">
+        {item.blockedBy.length > 0 ? (
+          <Alert>
+            <OctagonAlertIcon />
+            <AlertTitle>Blocked</AlertTitle>
+            <AlertDescription>
+              <span>
+                Waiting on{" "}
+                {item.blockedBy.map((blocker, index) => (
+                  <span key={blocker.key}>
+                    {index > 0 ? ", " : ""}
+                    <Link
+                      href={`/${blocker.key}`}
+                      className="font-mono underline-offset-2 hover:underline"
+                    >
+                      {blocker.key}
+                    </Link>{" "}
+                    ({blocker.title})
+                  </span>
+                ))}
+              </span>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {open.length > 0 ? (
+          <Section
+            title={`Open questions (${String(open.length)})`}
+            action={<AskQuestions itemKey={item.key} />}
+          >
+            <ol className="flex flex-col gap-3">
+              {open.map((question) => (
+                <OpenQuestion
+                  key={question.number}
+                  itemKey={item.key}
+                  number={question.number}
+                  askedBy={question.askedBy}
+                  askedAt={question.askedAt}
+                  body={<Markdown source={question.body} />}
+                />
+              ))}
+            </ol>
+          </Section>
+        ) : null}
+        {item.latestProgress ? (
+          <div
+            className="rounded-lg border bg-muted/30 p-3"
+            data-testid="latest-progress"
+          >
+            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <ActivityIcon className="size-3.5 text-emerald-500" />
+              <span className="font-medium text-foreground">
+                Latest progress
+              </span>
+              <span>
+                {item.latestProgress.author} ·{" "}
+                <RelativeTime date={item.latestProgress.createdAt} />
+              </span>
+              {item.latestProgress.workRef ? (
+                <span className="ml-auto font-mono">
+                  {item.latestProgress.workRef}
+                </span>
+              ) : null}
+            </div>
+            <Markdown source={item.latestProgress.body} />
+            {item.progressCount > 1 ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {item.progressCount - 1} earlier update
+                {item.progressCount === 2 ? "" : "s"} in the history below.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Properties */}
+      <aside className="flex flex-col gap-5 lg:col-start-2 lg:row-span-3 lg:row-start-1">
+        <div className="rounded-lg border p-3">
+          <Properties
+            itemKey={item.key}
+            status={item.status}
+            moves={item.allowedMoves}
+            type={item.type}
+            priority={item.priority}
+            labels={item.labels}
+            allLabels={allLabels.map(({ name, color }) => ({ name, color }))}
+            parent={item.parent}
+          />
+        </div>
+        <Section title="Claim">
+          <ClaimCard itemKey={item.key} claim={item.claim} />
+        </Section>
+        <Section title="Branches and PRs">
+          <WorkRecords itemKey={item.key} records={item.workRecords} />
+        </Section>
+        <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          <p>
+            Created by {item.createdBy} <RelativeTime date={item.createdAt} />
+          </p>
+          <p>
+            Updated <RelativeTime date={item.updatedAt} />
+          </p>
+          <p className="font-mono">{item.url}</p>
+        </div>
+      </aside>
+
+      {/* Body */}
+      <div className="flex min-w-0 flex-col gap-6 lg:col-start-1">
+        <DescriptionEditor
+          itemKey={item.key}
+          source={item.description}
+          revision={item.revision}
+        >
+          <Markdown source={item.description} />
+        </DescriptionEditor>
+
+        {open.length === 0 ? (
+          <div className="-mt-3 flex justify-start">
+            <AskQuestions itemKey={item.key} />
+          </div>
+        ) : null}
+
+        <Section
+          title={`Sub-items${item.children.length > 0 ? ` (${String(item.subItems.live)}/${String(item.children.length)} live)` : ""}`}
+          action={
+            <CreateItemDialog
+              projects={[{ key: item.projectKey, name: item.projectKey }]}
+              defaultProject={item.projectKey}
+              parent={item.key}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1 text-xs text-muted-foreground"
+                >
+                  <PlusIcon className="size-3.5" /> Add sub-item
+                </Button>
+              }
+            />
+          }
+        >
+          {item.children.length > 0 ? (
+            <ul className="rounded-lg border">
+              {item.children.map((child) => (
+                <ItemRow key={child.id} item={child} showStatus />
+              ))}
+            </ul>
+          ) : null}
+        </Section>
+
+        <Section title="Related">
+          <Relations itemKey={item.key} relations={item.relations} />
+        </Section>
+
+        {settled.length > 0 ? (
+          <Collapsible>
+            <CollapsibleTrigger className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+              <CircleHelpIcon className="size-4" />
+              Answered and withdrawn questions ({settled.length})
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ol className="mt-2 flex flex-col gap-2">
+                {settled.map((question) => (
+                  <li
+                    key={question.number}
+                    className="rounded-lg border p-3 text-sm"
+                  >
+                    <p className="mb-1 text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">
+                        Q{question.number}
+                      </span>{" "}
+                      from {question.askedBy}
+                    </p>
+                    <Markdown source={question.body} />
+                    {question.state === "answered" &&
+                    question.answer !== null ? (
+                      <div className="mt-2 border-l-2 border-emerald-500/60 pl-3">
+                        <p className="mb-1 text-xs text-muted-foreground">
+                          Answered by {question.answeredBy}
+                          {question.answeredAt ? (
+                            <>
+                              {" "}
+                              <RelativeTime date={question.answeredAt} />
+                            </>
+                          ) : null}
+                        </p>
+                        <Markdown source={question.answer} />
+                        <EditAnswer
+                          itemKey={item.key}
+                          number={question.number}
+                          answer={question.answer}
+                        />
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        Withdrawn by {question.withdrawnBy}:{" "}
+                        {question.withdrawnReason}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </CollapsibleContent>
+          </Collapsible>
+        ) : null}
+
+        <Separator />
+        <Section title="Activity">
+          <Suspense fallback={<Skeleton className="h-24 w-full" />}>
+            <Timeline itemKey={item.key} all={history === "all"} />
+          </Suspense>
+          <CommentBox itemKey={item.key} />
+        </Section>
+      </div>
+    </div>
+  );
+}
+
+function ItemSkeleton() {
+  return (
+    <div className="mx-auto grid w-full max-w-6xl gap-6 px-3 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-8 w-3/4" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
