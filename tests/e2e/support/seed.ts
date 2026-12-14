@@ -12,6 +12,8 @@ export async function seedProjectWithWork(options: {
   repos: string[];
   title: string;
   prs: number[];
+  /** External links on the first item (url, optional title). */
+  links?: { url: string; title?: string }[];
   /** A second, unclaimed in_progress row (shows the "unclaimed" badge). */
   unclaimed?: { title: string; prs: number[] };
 }) {
@@ -39,6 +41,13 @@ export async function seedProjectWithWork(options: {
         values (gen_random_uuid(), ${project.id}, ${row.number}, ${row.title}, 'feature', ${row.status}, 'owner', 'Owner')
         returning id`;
       if (!item) throw new Error("item insert returned no row");
+      if (row.number === 1) {
+        for (const link of options.links ?? []) {
+          await sql`
+            insert into item_links (id, item_id, url, title, added_by_kind, added_by_name)
+            values (gen_random_uuid(), ${item.id}, ${link.url}, ${link.title ?? null}, 'owner', 'Owner')`;
+        }
+      }
       for (const [index, number] of row.prs.entries()) {
         const repo = options.repos[index % options.repos.length] ?? "acme/web";
         await sql`

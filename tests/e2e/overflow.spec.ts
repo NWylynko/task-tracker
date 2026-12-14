@@ -46,6 +46,15 @@ for (const width of [1280, 390]) {
       ].map((repo) => `${repo}-${key.toLowerCase()}`),
       title: LONG_TITLE,
       prs: [97, 7, 1234, 5678, 42, 4242, 31337, 8],
+      links: [
+        {
+          url: "https://linear.app/some-workspace/issue/TASK-260/a-linear-issue-whose-slug-is-every-word-of-its-very-long-title",
+          title: `Linear: ${LONG_TITLE}`,
+        },
+        {
+          url: `https://example.com/${"a-path-segment-that-never-ends/".repeat(8)}?with=query&and=more-query-parameters`,
+        },
+      ],
       unclaimed: {
         title: `Unclaimed: ${LONG_TITLE}`,
         prs: [9001, 9002, 9003, 9004, 9005, 9006],
@@ -103,6 +112,12 @@ for (const width of [1280, 390]) {
     await page.goto(`/${itemKey}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expectNoSideways(page, "item page");
+    // Long link titles and bare URLs truncate inside the Links section.
+    const links = page.getByRole("list", { name: "External links" });
+    await expect(links.getByRole("link")).toHaveCount(2);
+    for (const link of await links.getByRole("link").all()) {
+      await expectInViewport(page, link);
+    }
 
     // Search results in the command palette.
     await page.goto(`/projects/${key}`);
