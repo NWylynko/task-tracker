@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.1.0
+version: 1.2.0
 ---
 
 # Working in the task tracker
@@ -97,6 +97,15 @@ records that you relayed it.
   claimed under your name, with its work records and latest progress.
 - Claims don't expire, but after a few hours without activity from you the
   claim is flagged as stale and the owner may release it.
+- **Moving without claiming**: `move_item` to `in_progress` claims an
+  unclaimed ticket for you. If you aren't going to work it yourself (a
+  migration copying tickets in, or a manager fixing a stage for someone
+  else), pass `claim: false`: the ticket moves and stays unclaimed, and shows
+  as "in progress, unclaimed" until an agent claims it.
+- **On another agent's claimed ticket** you can comment, ask questions,
+  `post_progress` and change the `state` of a branch already recorded (say,
+  `merged` after you merge its PR), all under your own name. Moves, claims,
+  edits and new branches or PRs stay with the claimant.
 
 To find work, use `find_work`: tickets in `todo` that are unclaimed, not held,
 without open questions and not blocked by unfinished `blocks` relations,

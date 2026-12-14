@@ -99,7 +99,6 @@ export async function recordWork(
   return mutation(async (ctx) => {
     const { tx } = ctx;
     const item = await lockItem(tx, input.key);
-    assertMayChange(item, actor);
 
     const [existing] = await tx
       .select()
@@ -128,6 +127,15 @@ export async function recordWork(
         },
       );
     }
+    // Another agent (a manager merging the PR, say) may update the state of
+    // a branch already recorded here; anything else is the claimant's.
+    const stateOnly =
+      existing !== undefined &&
+      input.state !== undefined &&
+      input.pr === undefined &&
+      input.stackedOn === undefined;
+    if (!stateOnly) assertMayChange(item, actor);
+
     if (input.pr) {
       const [prOwner] = await tx
         .select({ id: workRecords.id, branch: workRecords.branch })

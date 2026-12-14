@@ -260,11 +260,24 @@ export function RelativeTime({
 
 export function ClaimBadge({
   claim,
+  status,
 }: {
   claim: { agent: string; stale: boolean; lastActiveAt: Date | string } | null;
+  status?: string;
 }) {
   const now = useNow();
-  if (!claim) return null;
+  if (!claim) {
+    // In progress with nobody on it (moved with claim: false): say so, so it
+    // doesn't look actively worked.
+    return status === "in_progress" ? (
+      <Badge
+        variant="outline"
+        className="h-5 px-1.5 font-normal text-muted-foreground"
+      >
+        unclaimed
+      </Badge>
+    ) : null;
+  }
   const recent =
     !claim.stale && now - new Date(claim.lastActiveAt).getTime() < 10 * 60_000;
   return (

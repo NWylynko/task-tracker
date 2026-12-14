@@ -329,6 +329,115 @@ describe("claims", () => {
     expect(live.claim).toBeNull();
   });
 
+  it("moves to In Progress without claiming when asked (claim: false)", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    const moved = await moveItem(agent("migrator"), {
+      key: ticket,
+      to: "in_progress",
+      claim: false,
+    });
+    expect(moved.claimedBy).toBeNull();
+    const unclaimed = await detail(ticket);
+    expect(unclaimed.status).toBe("in_progress");
+    expect(unclaimed.claim).toBeNull();
+    const { entries } = await getTimeline(database.db, ticket, {
+      include: ["activity"],
+    });
+    const move = entries.find(
+      (entry) => entry.type === "activity" && entry.kind === "moved",
+    );
+    expect(move?.type === "activity" ? move.data : null).toMatchObject({
+      to: "in_progress",
+      unclaimed: true,
+    });
+
+    // find_work stays todo-only; claiming it afterwards works normally.
+    expect(
+      (await findWork(database.db, { project: key })).map((i) => i.key),
+    ).not.toContain(ticket);
+    const claimed = await claimItem(agent("worker"), { key: ticket });
+    expect(claimed.alreadyClaimed).toBe(false);
+    expect((await detail(ticket)).claim?.agent).toBe("worker");
+
+    // The default still claims; the owner's moves never claim.
+    const other = await item(key, { status: "todo" });
+    const byDefault = await moveItem(agent("worker"), {
+      key: other,
+      to: "in_progress",
+      claim: true,
+    });
+    expect(byDefault.claimedBy).toBe("worker");
+    const owned = await item(key, { status: "todo" });
+    await moveItem(owner, { key: owned, to: "in_progress" });
+    expect((await detail(owned)).claim).toBeNull();
+  });
+
+  it("lets other agents post progress and update a branch's state, but nothing else", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    await claimItem(agent("dev"), { key: ticket, start: true });
+    await recordWork(agent("dev"), {
+      key: ticket,
+      repo: "acme/web",
+      branch: "feat/x",
+      pr: { number: 41 },
+    });
+
+    // A manager reports the merge under its own name.
+    await postProgress(agent("manager"), {
+      key: ticket,
+      branch: "feat/x",
+      body: "Reviewed and merged.",
+    });
+    const merged = await recordWork(agent("manager"), {
+      key: ticket,
+      repo: "acme/web",
+      branch: "feat/x",
+      state: "merged",
+    });
+    expect(merged.record.state).toBe("merged");
+    const after = await detail(ticket);
+    expect(after.latestProgress).toMatchObject({
+      author: "manager",
+      body: "Reviewed and merged.",
+    });
+    expect(after.claim?.agent).toBe("dev");
+
+    // New branches, PR and stack changes, moves and claims stay the claimant's.
+    await expectRefusal(
+      recordWork(agent("manager"), {
+        key: ticket,
+        repo: "acme/web",
+        branch: "feat/other",
+      }),
+      "claimed_by_other",
+    );
+    await expectRefusal(
+      recordWork(agent("manager"), {
+        key: ticket,
+        repo: "acme/web",
+        branch: "feat/x",
+        state: "closed",
+        pr: { number: 42 },
+      }),
+      "claimed_by_other",
+    );
+    await expectRefusal(
+      recordWork(agent("manager"), {
+        key: ticket,
+        repo: "acme/web",
+        branch: "feat/x",
+        stackedOn: null,
+      }),
+      "claimed_by_other",
+    );
+    await expectRefusal(
+      moveItem(agent("manager"), { key: ticket, to: "live", claim: false }),
+      "claimed_by_other",
+    );
+  });
+
   it("lets an agent force-release only when asked to", async () => {
     const key = await project();
     const ticket = await item(key, { status: "todo" });
@@ -503,16 +612,12 @@ describe("work records and stacks", () => {
       body: "Fix pushed; CI running.",
     });
     expect(latest.workRef).toBe("acme/web:fix-1");
-    await expectRefusal(
-      postProgress(agent("other"), { key: ticket, body: "hi" }),
-      "claimed_by_other",
-    );
+    // Other agents may post too (TT-16), under their own name.
+    await postProgress(agent("other"), { key: ticket, body: "hi" });
     const view = await detail(ticket);
-    expect(view.latestProgress?.body).toBe("Fix pushed; CI running.");
-    expect(view.progressCount).toBe(2);
-    expect(view.workRecords[0]?.latestProgress?.body).toBe(
-      "Fix pushed; CI running.",
-    );
+    expect(view.latestProgress).toMatchObject({ author: "other", body: "hi" });
+    expect(view.progressCount).toBe(3);
+    expect(view.workRecords[0]?.latestProgress?.body).toBe("hi");
   });
 });
 

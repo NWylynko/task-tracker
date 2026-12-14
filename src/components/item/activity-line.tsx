@@ -112,6 +112,7 @@ export function describeActivity(
         <>
           moved it from {stage(data.from)} to{" "}
           <span className="font-medium text-foreground">{stage(data.to)}</span>
+          {data.unclaimed ? ", unclaimed" : ""}
           <Note value={data.note} />
         </>
       );

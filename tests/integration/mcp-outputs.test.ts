@@ -337,6 +337,39 @@ describe("MCP tool outputs (TT-5)", () => {
   });
 });
 
+describe("move_item claim: false (TT-16)", () => {
+  it("moves to in_progress unclaimed and says so", async () => {
+    await ok("create_item", {
+      project: "OUT",
+      title: "Migrated ticket",
+      type: "feature",
+      status: "todo",
+    });
+    const result = (await client.callTool({
+      name: "move_item",
+      arguments: {
+        key: "OUT-7",
+        agent: "migrator",
+        to: "in_progress",
+        claim: false,
+      },
+    })) as ToolResult;
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0]?.text).toContain(
+      "Moved OUT-7: todo → in_progress, unclaimed.",
+    );
+    expect(result.structuredContent).toMatchObject({
+      status: "in_progress",
+      claim: null,
+    });
+    const claimed = await ok("claim_item", { key: "OUT-7", agent: "worker" });
+    expect(claimed).toMatchObject({
+      alreadyClaimed: false,
+      claim: { agent: "worker" },
+    });
+  });
+});
+
 describe("structuredOutput", () => {
   const schema = z.object({
     a: z.string(),

@@ -780,7 +780,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Move an item",
       description:
-        "Move a ticket to another stage (backlog, triaged, todo, in_progress, in_pr, in_review, live), with an optional note. Moves may skip stages or go backwards. Check allowedMoves first; refusals explain why. Moving an unclaimed ticket to in_progress claims it for you; moving to live releases the claim.",
+        "Move a ticket to another stage (backlog, triaged, todo, in_progress, in_pr, in_review, live), with an optional note. Moves may skip stages or go backwards. Check allowedMoves first; refusals explain why. Moving an unclaimed ticket to in_progress claims it for you unless you pass claim: false (migrations, managers fixing state); moving to live releases the claim.",
       input: withAgent(moveItemInput),
       output: itemStateOut.extend({ from: z.string(), to: z.string() }),
       annotations: WRITE,
@@ -789,8 +789,12 @@ export function registerTools(server: McpServer, connection: Connection) {
       const actor = actorFor(args.agent);
       const result = await moveItem(actor, args);
       const { detail, item } = await stateAfter(result.key, actor);
+      const unclaimed =
+        result.to === "in_progress" && result.claimedBy === null
+          ? ", unclaimed"
+          : "";
       return {
-        text: `Moved ${result.key}: ${result.from} → ${result.to}.\n\n${itemStateMarkdown(detail)}`,
+        text: `Moved ${result.key}: ${result.from} → ${result.to}${unclaimed}.\n\n${itemStateMarkdown(detail)}`,
         data: { ...item, from: result.from, to: result.to },
       };
     },
@@ -843,7 +847,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Record a branch or PR",
       description:
-        "Create or update the work record for (repo, branch) on a ticket: record the branch as soon as it exists, the PR as soon as it opens, keep state current (open, merged, closed), and set stackedOn when it is based on another branch or PR (possibly on another ticket).",
+        "Create or update the work record for (repo, branch) on a ticket: record the branch as soon as it exists, the PR as soon as it opens, keep state current (open, merged, closed), and set stackedOn when it is based on another branch or PR (possibly on another ticket). Only the claimant records branches and PRs; any agent may change the state of a branch already recorded (e.g. merged).",
       input: withAgent(recordWorkInput),
       output: z.object({
         ref: z.string(),
@@ -890,7 +894,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Post progress",
       description:
-        "A short progress update (1–3 lines: what changed, what's next), attached to a recorded branch or PR when there is one. Post when you start, when the plan is settled, on each push or CI result, when the PR opens, after addressing review, and at least every 30 minutes of active work.",
+        "A short progress update (1–3 lines: what changed, what's next), attached to a recorded branch or PR when there is one. Post when you start, when the plan is settled, on each push or CI result, when the PR opens, after addressing review, and at least every 30 minutes of active work. Any agent may post, under its own name (e.g. a manager reporting a merge).",
       input: withAgent(postProgressInput),
       output: z.object({
         id: z.string(),

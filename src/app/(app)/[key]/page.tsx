@@ -248,7 +248,11 @@ async function Item({
           />
         </div>
         <Section title="Claim">
-          <ClaimCard itemKey={item.key} claim={item.claim} />
+          <ClaimCard
+            itemKey={item.key}
+            status={item.status}
+            claim={item.claim}
+          />
         </Section>
         <Section title="Branches and PRs">
           <WorkRecords itemKey={item.key} records={item.workRecords} />
