@@ -6,6 +6,11 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
+  // SKILL.md is read at runtime by the MCP server and /skill.md.
+  outputFileTracingIncludes: {
+    "/mcp": ["./skill/**"],
+    "/skill.md": ["./skill/**"],
+  },
   turbopack: {
     rules: {
       "*.css": {

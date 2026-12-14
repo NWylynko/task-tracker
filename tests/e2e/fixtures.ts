@@ -72,9 +72,11 @@ export async function createItem(
   if (options.description)
     await dialog.getByLabel("Description").fill(options.description);
   if (options.start) {
+    // The dialog remembers the last choice, so find the picker by its field.
     await dialog
+      .getByRole("group")
+      .filter({ hasText: "Start in" })
       .getByRole("combobox")
-      .filter({ hasText: "Backlog (raw issue)" })
       .click();
     await page.getByRole("option", { name: options.start }).click();
   }

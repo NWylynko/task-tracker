@@ -1,0 +1,985 @@
+import "server-only";
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { LABEL_COLORS } from "@/lib/enums";
+import { db } from "@/server/db/client";
+import type { AgentActor } from "@/server/domain/actor";
+import { addComment, postProgress } from "@/server/domain/comments";
+import { DomainError } from "@/server/domain/errors";
+import {
+  addCommentInput,
+  agentNameSchema,
+  askQuestionsInput,
+  answerQuestionInput,
+  claimItemInput,
+  createItemInput,
+  holdItemInput,
+  itemFiltersSchema,
+  itemKeySchema,
+  labelColorSchema,
+  labelNameSchema,
+  liftHoldInput,
+  linkItemsInput,
+  markdownSchema,
+  moveItemInput,
+  postProgressInput,
+  projectKeySchema,
+  recordWorkInput,
+  releaseItemInput,
+  repoSchema,
+  triageItemInput,
+  updateItemInput,
+  withdrawQuestionInput,
+} from "@/server/domain/inputs";
+import {
+  claimItem,
+  createItem,
+  holdItem,
+  liftHold,
+  moveItem,
+  releaseItem,
+  triageItem,
+  updateItem,
+} from "@/server/domain/items";
+import { createLabel, deleteLabel, updateLabel } from "@/server/domain/labels";
+import { createProject, updateProject } from "@/server/domain/projects";
+import {
+  findWork,
+  getItemDetail,
+  getTimeline,
+  listLabels,
+  listProjects,
+  myWork,
+  searchItems,
+  type CommentView,
+} from "@/server/domain/queries";
+import {
+  answerQuestion,
+  askQuestions,
+  withdrawQuestion,
+} from "@/server/domain/questions";
+import { linkItems, unlinkItems } from "@/server/domain/relations";
+import { getStack, getStackInput, recordWork } from "@/server/domain/work";
+import { logger } from "@/server/logger";
+import { readGuide, SKILL_VERSION } from "./guide";
+import {
+  itemDetailOut,
+  itemList,
+  itemMarkdown,
+  itemOut,
+  itemStateMarkdown,
+  itemStateOut,
+  plain,
+  projectLine,
+  projectOut,
+  timelineEntryOut,
+  timelineMarkdown,
+  toItemDetailOut,
+  toItemOut,
+  toItemStateOut,
+  toTimelineOut,
+} from "./views";
+
+/** The approved connection a request came through. */
+export type Connection = { id: string; name: string };
+
+export const TOOL_NAMES = [
+  "get_guide",
+  "list_projects",
+  "find_work",
+  "my_work",
+  "search_items",
+  "get_item",
+  "get_history",
+  "create_item",
+  "triage_item",
+  "update_item",
+  "link_items",
+  "unlink_items",
+  "ask_questions",
+  "withdraw_question",
+  "answer_question",
+  "claim_item",
+  "release_item",
+  "move_item",
+  "hold_item",
+  "lift_hold",
+  "record_work",
+  "get_stack",
+  "post_progress",
+  "add_comment",
+  "manage_project",
+  "manage_labels",
+] as const;
+
+type ToolName = (typeof TOOL_NAMES)[number];
+
+const agentField = agentNameSchema
+  .optional()
+  .describe(
+    "Your agent name, stable for this piece of work (e.g. 'fixer-2'). Defaults to your connection's name.",
+  );
+
+/** Adds the caller's `agent` name to a domain input schema. */
+function withAgent<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
+  return schema.extend({ agent: agentField });
+}
+
+const READ = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
+const WRITE = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+} as const;
+const UPSERT = { ...WRITE, idempotentHint: true } as const;
+
+type Result = { text: string; data: unknown };
+
+/** A refusal or failure as an MCP tool error the agent can act on. */
+function errorResult(name: string, error: unknown) {
+  if (error instanceof DomainError) {
+    return {
+      isError: true,
+      content: [
+        { type: "text" as const, text: `${error.describe()} (${error.code})` },
+      ],
+    };
+  }
+  logger.error({ err: error, tool: name }, "MCP tool failed");
+  return {
+    isError: true,
+    content: [
+      {
+        type: "text" as const,
+        text: "The tracker hit an internal error. Try again; if it keeps failing, tell the owner.",
+      },
+    ],
+  };
+}
+
+async function discussionOf(key: string): Promise<CommentView[]> {
+  const { entries } = await getTimeline(db(), key, {
+    include: ["comments"],
+    limit: 10,
+  });
+  return entries.flatMap((entry) =>
+    entry.type === "comment" ? [entry.comment] : [],
+  );
+}
+
+export function registerTools(server: McpServer, connection: Connection) {
+  const actorFor = (agent: string | undefined): AgentActor => ({
+    kind: "agent",
+    name: agent ?? connection.name,
+    connectionId: connection.id,
+    connectionName: connection.name,
+  });
+
+  function tool<I extends z.ZodObject>(
+    name: ToolName,
+    config: {
+      title: string;
+      description: string;
+      input: I;
+      output: z.ZodObject;
+      annotations: Record<string, boolean>;
+    },
+    run: (args: z.output<I>) => Promise<Result>,
+  ) {
+    server.registerTool(
+      name,
+      {
+        title: config.title,
+        description: config.description,
+        inputSchema: config.input,
+        outputSchema: config.output,
+        annotations: { title: config.title, ...config.annotations },
+      },
+      // The SDK has validated `args` against `input` already.
+      (async (args: z.output<I>) => {
+        try {
+          const { text, data } = await run(args);
+          return {
+            content: [{ type: "text" as const, text }],
+            structuredContent: plain(data) as Record<string, unknown>,
+          };
+        } catch (error) {
+          return errorResult(name, error);
+        }
+      }) as never,
+    );
+  }
+
+  /** The item after a change, for write tools' results. */
+  async function stateAfter(key: string, actor: AgentActor) {
+    const detail = await getItemDetail(db(), key, actor);
+    return { detail, item: toItemStateOut(detail) };
+  }
+
+  /* ------------------------------------------------------------- orient */
+
+  tool(
+    "get_guide",
+    {
+      title: "Read the guide",
+      description:
+        "The full guide to working in this tracker (SKILL.md): the pipeline, questions, claiming, work records, stacks, progress updates and holds. Read it before working your first ticket.",
+      input: z.object({}),
+      output: z.object({ version: z.string(), markdown: z.string() }),
+      annotations: READ,
+    },
+    () => {
+      const markdown = readGuide();
+      return Promise.resolve({
+        text: markdown,
+        data: { version: SKILL_VERSION, markdown },
+      });
+    },
+  );
+
+  tool(
+    "list_projects",
+    {
+      title: "List projects",
+      description:
+        "Projects with their keys, repos and item counts per stage. Archived projects are left out unless includeArchived is true.",
+      input: z.object({ includeArchived: z.boolean().optional() }),
+      output: z.object({ projects: z.array(projectOut) }),
+      annotations: READ,
+    },
+    async ({ includeArchived }) => {
+      const projects = await listProjects(db(), {
+        includeArchived: includeArchived ?? false,
+      });
+      return {
+        text:
+          projects.length === 0
+            ? "No projects yet. The owner creates them (or use manage_project)."
+            : projects.map(projectLine).join("\n"),
+        data: { projects },
+      };
+    },
+  );
+
+  tool(
+    "find_work",
+    {
+      title: "Find work",
+      description:
+        "Tickets ready to pick up: in todo, unclaimed, not held, no open questions and not blocked by an unfinished `blocks` relation. Highest priority first, then oldest. Claim one with claim_item before starting.",
+      input: z.object({
+        project: projectKeySchema.optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+      }),
+      output: z.object({ items: z.array(itemOut) }),
+      annotations: READ,
+    },
+    async ({ project, limit }) => {
+      const items = await findWork(db(), {
+        ...(project ? { project } : {}),
+        limit: limit ?? 10,
+      });
+      return {
+        text: itemList(items, "Nothing is ready to pick up right now."),
+        data: { items: items.map(toItemOut) },
+      };
+    },
+  );
+
+  tool(
+    "my_work",
+    {
+      title: "My work",
+      description:
+        "Everything claimed under your agent name, with work records and the latest progress update for each. Use it to resume after losing context.",
+      input: z.object({ agent: agentField }),
+      output: z.object({ agent: z.string(), items: z.array(itemDetailOut) }),
+      annotations: READ,
+    },
+    async ({ agent }) => {
+      const actor = actorFor(agent);
+      const claimed = await myWork(db(), actor.name);
+      const details = await Promise.all(
+        claimed
+          .slice(0, 20)
+          .map((item) => getItemDetail(db(), item.key, actor)),
+      );
+      const text =
+        details.length === 0
+          ? `Nothing is claimed by ${actor.name}. Use find_work to pick something up.`
+          : details
+              .map((detail) =>
+                [
+                  itemStateMarkdown(detail),
+                  ...detail.workRecords.map(
+                    (w) =>
+                      `Work: ${w.repo} \`${w.branch}\`${w.prNumber ? ` PR #${String(w.prNumber)}` : ""} ${w.state}`,
+                  ),
+                  detail.latestProgress
+                    ? `Latest progress: ${detail.latestProgress.body}`
+                    : "No progress posted yet.",
+                ].join("\n"),
+              )
+              .join("\n\n---\n\n");
+      return {
+        text,
+        data: {
+          agent: actor.name,
+          items: details.map((detail) => toItemDetailOut(detail, [])),
+        },
+      };
+    },
+  );
+
+  tool(
+    "search_items",
+    {
+      title: "Search items",
+      description:
+        "Full-text search (quotes, -exclude and OR work) plus filters. Held items are excluded unless `held` says otherwise. Page with `cursor` from the previous result.",
+      input: itemFiltersSchema.extend({
+        limit: z.number().int().min(1).max(100).optional(),
+        cursor: z
+          .string()
+          .regex(/^\d+$/)
+          .optional()
+          .describe("nextCursor from the previous page"),
+      }),
+      output: z.object({
+        items: z.array(itemOut),
+        total: z.number(),
+        nextCursor: z.string().nullable(),
+      }),
+      annotations: READ,
+    },
+    async ({ limit, cursor, ...filters }) => {
+      const result = await searchItems(db(), filters, {
+        limit: limit ?? 20,
+        offset: cursor ? Number(cursor) : 0,
+      });
+      const more =
+        result.nextOffset === null
+          ? ""
+          : `\n\n${String(result.total)} matches; more with cursor "${String(result.nextOffset)}".`;
+      return {
+        text: itemList(result.items, "No items match.") + more,
+        data: {
+          items: result.items.map(toItemOut),
+          total: result.total,
+          nextCursor:
+            result.nextOffset === null ? null : String(result.nextOffset),
+        },
+      };
+    },
+  );
+
+  tool(
+    "get_item",
+    {
+      title: "Get an item",
+      description:
+        "The full ticket: fields, description, parent and sub-items, relations, questions, work records with their stacks, claim (with a stale flag), hold, latest progress, recent discussion, and allowedMoves (every stage, ok or why not).",
+      input: z.object({ key: itemKeySchema }),
+      output: itemDetailOut,
+      annotations: READ,
+    },
+    async ({ key }) => {
+      const detail = await getItemDetail(db(), key, actorFor(undefined));
+      const discussion = await discussionOf(detail.key);
+      return {
+        text: itemMarkdown(detail, discussion),
+        data: toItemDetailOut(detail, discussion),
+      };
+    },
+  );
+
+  tool(
+    "get_history",
+    {
+      title: "Get history",
+      description:
+        "An item's history, newest first: activity (moves, claims, holds, edits), discussion comments and progress updates. Page back with `before` from the previous result.",
+      input: z.object({
+        key: itemKeySchema,
+        include: z
+          .array(z.enum(["comments", "progress", "activity"]))
+          .optional()
+          .describe("Defaults to all three"),
+        before: z.iso
+          .datetime()
+          .optional()
+          .describe("nextBefore from the previous page"),
+        limit: z.number().int().min(1).max(200).optional(),
+      }),
+      output: z.object({
+        entries: z.array(timelineEntryOut),
+        nextBefore: z.string().nullable(),
+      }),
+      annotations: READ,
+    },
+    async ({ key, include, before, limit }) => {
+      const { entries, nextBefore } = await getTimeline(db(), key, {
+        ...(include ? { include } : {}),
+        ...(before ? { before: new Date(before) } : {}),
+        limit: limit ?? 50,
+      });
+      return {
+        text: timelineMarkdown(entries),
+        data: { entries: entries.map(toTimelineOut), nextBefore },
+      };
+    },
+  );
+
+  /* ------------------------------------------------------------- triage */
+
+  tool(
+    "create_item",
+    {
+      title: "Create an item",
+      description:
+        "Create a raw issue (backlog, the default) or a ready ticket (triaged). Search first to avoid duplicates. Can set a parent (to make a sub-item) and labels; link related items afterwards with link_items.",
+      input: withAgent(createItemInput),
+      output: itemStateOut,
+      annotations: WRITE,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const ref = await createItem(actor, args);
+      const { detail, item } = await stateAfter(ref.key, actor);
+      return {
+        text: `Created ${ref.key}.\n\n${itemStateMarkdown(detail)}`,
+        data: item,
+      };
+    },
+  );
+
+  tool(
+    "triage_item",
+    {
+      title: "Triage an item",
+      description:
+        "Turn a raw issue into a ticket in one step: rewrite the title and description, set type, priority and labels, ask questions, split off sub-items, and move it to triaged — or straight to todo with ready: true when no questions are open.",
+      input: withAgent(triageItemInput),
+      output: z.object({
+        status: z.string(),
+        questions: z.array(z.number()),
+        subItems: z.array(z.string()),
+        item: itemStateOut,
+      }),
+      annotations: WRITE,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await triageItem(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      const notes = [
+        `Triaged ${result.key} → ${result.status}.`,
+        result.questions.length > 0
+          ? `Asked ${result.questions.map((n) => `Q${String(n)}`).join(", ")}.`
+          : null,
+        result.subItems.length > 0
+          ? `Sub-items: ${result.subItems.join(", ")}.`
+          : null,
+      ].filter(Boolean);
+      return {
+        text: `${notes.join(" ")}\n\n${itemStateMarkdown(detail)}`,
+        data: {
+          status: result.status,
+          questions: result.questions,
+          subItems: result.subItems,
+          item,
+        },
+      };
+    },
+  );
+
+  tool(
+    "update_item",
+    {
+      title: "Update an item",
+      description:
+        "Edit an item's title, description, type, priority, labels or parent. Pass ifRevision (from get_item) to refuse the change if someone else edited the item since you read it.",
+      input: withAgent(updateItemInput),
+      output: itemStateOut.extend({ changed: z.boolean() }),
+      annotations: UPSERT,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await updateItem(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      return {
+        text: `${result.changed ? "Updated" : "No change to"} ${result.key}.\n\n${itemStateMarkdown(detail)}`,
+        data: { ...item, changed: result.changed },
+      };
+    },
+  );
+
+  const relationOutput = z.object({
+    from: z.string(),
+    to: z.string(),
+    kind: z.string(),
+    changed: z.boolean(),
+  });
+
+  tool(
+    "link_items",
+    {
+      title: "Link items",
+      description:
+        "Relate two items: `blocks` (from blocks to — to can't be picked up by find_work until from is live), `duplicate` (from duplicates to) or `related`. Works across projects.",
+      input: withAgent(linkItemsInput),
+      output: relationOutput,
+      annotations: UPSERT,
+    },
+    async (args) => {
+      const result = await linkItems(actorFor(args.agent), args);
+      return {
+        text: result.created
+          ? `Linked: ${result.from} ${result.kind} ${result.to}.`
+          : `Already linked: ${result.from} ${result.kind} ${result.to}.`,
+        data: { ...result, changed: result.created },
+      };
+    },
+  );
+
+  tool(
+    "unlink_items",
+    {
+      title: "Unlink items",
+      description: "Remove a blocks, duplicate or related link between items.",
+      input: withAgent(linkItemsInput),
+      output: relationOutput,
+      annotations: { ...UPSERT, destructiveHint: true },
+    },
+    async (args) => {
+      const result = await unlinkItems(actorFor(args.agent), args);
+      return {
+        text: result.removed
+          ? `Unlinked ${result.from} ${result.kind} ${result.to}.`
+          : `There was no ${result.kind} link from ${result.from} to ${result.to}.`,
+        data: { ...result, changed: result.removed },
+      };
+    },
+  );
+
+  /* ---------------------------------------------------------- questions */
+
+  const questionOutput = z.object({
+    numbers: z.array(z.number()),
+    openQuestions: z.number(),
+    item: itemStateOut,
+  });
+
+  tool(
+    "ask_questions",
+    {
+      title: "Ask the owner",
+      description:
+        "Ask the owner one or more questions on an item. Only ask what blocks correct work; one decision per question, with the options and your recommendation. Open questions keep the item out of todo while it is in backlog or triaged.",
+      input: withAgent(askQuestionsInput),
+      output: questionOutput,
+      annotations: WRITE,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await askQuestions(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      return {
+        text: `Asked ${result.numbers.map((n) => `Q${String(n)}`).join(", ")} on ${result.key}; ${String(result.openQuestions)} open.\n\n${itemStateMarkdown(detail)}`,
+        data: {
+          numbers: result.numbers,
+          openQuestions: result.openQuestions,
+          item,
+        },
+      };
+    },
+  );
+
+  tool(
+    "withdraw_question",
+    {
+      title: "Withdraw a question",
+      description:
+        "Withdraw one of your own open questions, with the reason (for example, you found the answer in the code). The withdrawal shows in the item's history.",
+      input: withAgent(withdrawQuestionInput),
+      output: questionOutput,
+      annotations: WRITE,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await withdrawQuestion(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      return {
+        text: `Withdrew Q${String(result.number)} on ${result.key}; ${String(result.openQuestions)} open.\n\n${itemStateMarkdown(detail)}`,
+        data: {
+          numbers: [result.number],
+          openQuestions: result.openQuestions,
+          item,
+        },
+      };
+    },
+  );
+
+  tool(
+    "answer_question",
+    {
+      title: "Relay the owner's answer",
+      description:
+        "Record the owner's answer to a question. Use this ONLY to pass on the owner's own words from the current conversation — never your own judgement. The history records that you relayed it.",
+      input: withAgent(answerQuestionInput),
+      output: questionOutput,
+      annotations: WRITE,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await answerQuestion(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      return {
+        text: `Recorded the owner's answer to Q${String(result.number)} on ${result.key}; ${String(result.openQuestions)} open.\n\n${itemStateMarkdown(detail)}`,
+        data: {
+          numbers: [result.number],
+          openQuestions: result.openQuestions,
+          item,
+        },
+      };
+    },
+  );
+
+  /* --------------------------------------------------------------- work */
+
+  tool(
+    "claim_item",
+    {
+      title: "Claim an item",
+      description:
+        "Claim a ticket under your agent name before you start work on it (one claim per ticket). start: true also moves it to in_progress. Returns the full ticket.",
+      input: claimItemInput.extend({
+        agent: agentNameSchema.describe(
+          "Your agent name, stable for this piece of work (e.g. 'fixer-2'). Required: the claim is held under it.",
+        ),
+      }),
+      output: itemDetailOut.extend({
+        alreadyClaimed: z.boolean(),
+        started: z.boolean(),
+      }),
+      annotations: UPSERT,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await claimItem(actor, args);
+      const detail = await getItemDetail(db(), result.key, actor);
+      const discussion = await discussionOf(result.key);
+      const head = result.alreadyClaimed
+        ? `${result.key} was already claimed by you.`
+        : `Claimed ${result.key} as ${actor.name}${result.started ? " and moved it to in_progress" : ""}.`;
+      return {
+        text: `${head}\n\n${itemMarkdown(detail, discussion)}`,
+        data: {
+          ...toItemDetailOut(detail, discussion),
+          alreadyClaimed: result.alreadyClaimed,
+          started: result.started,
+        },
+      };
+    },
+  );
+
+  tool(
+    "release_item",
+    {
+      title: "Release a claim",
+      description:
+        "Give up your claim, with a note on where you got to. Releasing another agent's claim needs force: true and a note, and only when the owner asked you to.",
+      input: withAgent(releaseItemInput),
+      output: itemStateOut.extend({ released: z.string() }),
+      annotations: { ...WRITE, destructiveHint: true },
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await releaseItem(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      return {
+        text: `Released ${result.released}'s claim on ${result.key}.\n\n${itemStateMarkdown(detail)}`,
+        data: { ...item, released: result.released },
+      };
+    },
+  );
+
+  tool(
+    "move_item",
+    {
+      title: "Move an item",
+      description:
+        "Move a ticket to another stage (backlog, triaged, todo, in_progress, in_pr, in_review, live), with an optional note. Moves may skip stages or go backwards. Check allowedMoves first; refusals explain why. Moving an unclaimed ticket to in_progress claims it for you; moving to live releases the claim.",
+      input: withAgent(moveItemInput),
+      output: itemStateOut.extend({ from: z.string(), to: z.string() }),
+      annotations: WRITE,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await moveItem(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      return {
+        text: `Moved ${result.key}: ${result.from} → ${result.to}.\n\n${itemStateMarkdown(detail)}`,
+        data: { ...item, from: result.from, to: result.to },
+      };
+    },
+  );
+
+  tool(
+    "hold_item",
+    {
+      title: "Park or cancel",
+      description:
+        "Put a hold on a ticket with a reason: parked (blocked outside the tracker; you may park your own claimed ticket) or canceled (suggest cancels to the owner, except clear duplicates: pass duplicateOf). The stage is kept; the claim is released.",
+      input: withAgent(holdItemInput),
+      output: itemStateOut,
+      annotations: { ...WRITE, destructiveHint: true },
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const ref = await holdItem(actor, args);
+      const { detail, item } = await stateAfter(ref.key, actor);
+      return {
+        text: `${args.kind === "parked" ? "Parked" : "Canceled"} ${ref.key}.\n\n${itemStateMarkdown(detail)}`,
+        data: item,
+      };
+    },
+  );
+
+  tool(
+    "lift_hold",
+    {
+      title: "Lift a hold",
+      description:
+        "Lift a park or cancel. The item stays at the stage it was held in; move it yourself if that is no longer right.",
+      input: withAgent(liftHoldInput),
+      output: itemStateOut,
+      annotations: WRITE,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await liftHold(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      return {
+        text: `Lifted the hold on ${result.key}; it is in ${result.status}.\n\n${itemStateMarkdown(detail)}`,
+        data: item,
+      };
+    },
+  );
+
+  tool(
+    "record_work",
+    {
+      title: "Record a branch or PR",
+      description:
+        "Create or update the work record for (repo, branch) on a ticket: record the branch as soon as it exists, the PR as soon as it opens, keep state current (open, merged, closed), and set stackedOn when it is based on another branch or PR (possibly on another ticket).",
+      input: withAgent(recordWorkInput),
+      output: z.object({
+        ref: z.string(),
+        created: z.boolean(),
+        item: itemStateOut,
+      }),
+      annotations: UPSERT,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await recordWork(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      return {
+        text: `${result.created ? "Recorded" : "Updated"} ${result.ref} on ${result.key} (${result.record.state}).\n\n${itemStateMarkdown(detail)}`,
+        data: { ref: result.ref, created: result.created, item },
+      };
+    },
+  );
+
+  tool(
+    "get_stack",
+    {
+      title: "Get a stack",
+      description:
+        "The whole stack around a branch or PR, across tickets, base first: what it is based on, and everything stacked on it that needs a rebase when it merges.",
+      input: getStackInput,
+      output: z.object({
+        focus: z.string(),
+        nodes: z.array(
+          z.object({
+            ref: z.string(),
+            repo: z.string(),
+            branch: z.string(),
+            prNumber: z.number().nullable(),
+            prUrl: z.string().nullable(),
+            prTitle: z.string().nullable(),
+            state: z.string(),
+            stackedOn: z.string().nullable(),
+            depth: z.number(),
+            item: z.object({
+              key: z.string(),
+              title: z.string(),
+              status: z.string(),
+            }),
+          }),
+        ),
+      }),
+      annotations: READ,
+    },
+    async (args) => {
+      const stack = await getStack(db(), args);
+      const text = stack.nodes
+        .map(
+          (node) =>
+            `${"  ".repeat(node.depth)}- ${node.ref === stack.focus ? "**" : ""}${node.ref}${node.ref === stack.focus ? "**" : ""} ${node.state} — ${node.item.key} ${node.item.title} (${node.item.status})`,
+        )
+        .join("\n");
+      return { text, data: stack };
+    },
+  );
+
+  tool(
+    "post_progress",
+    {
+      title: "Post progress",
+      description:
+        "A short progress update (1–3 lines: what changed, what's next), attached to a recorded branch or PR when there is one. Post when you start, when the plan is settled, on each push or CI result, when the PR opens, after addressing review, and at least every 30 minutes of active work.",
+      input: withAgent(postProgressInput),
+      output: z.object({
+        id: z.string(),
+        key: z.string(),
+        workRef: z.string().nullable(),
+      }),
+      annotations: WRITE,
+    },
+    async (args) => {
+      const result = await postProgress(actorFor(args.agent), args);
+      return {
+        text: `Posted progress on ${result.key}${result.workRef ? ` (${result.workRef})` : ""}.`,
+        data: { id: result.id, key: result.key, workRef: result.workRef },
+      };
+    },
+  );
+
+  tool(
+    "add_comment",
+    {
+      title: "Comment",
+      description:
+        "A discussion comment for people to read and reply to: design notes, trade-offs, findings. Use post_progress for status updates instead.",
+      input: withAgent(addCommentInput),
+      output: z.object({ id: z.string(), key: z.string() }),
+      annotations: WRITE,
+    },
+    async (args) => {
+      const result = await addComment(actorFor(args.agent), args);
+      return {
+        text: `Commented on ${result.key}.`,
+        data: { id: result.id, key: result.key },
+      };
+    },
+  );
+
+  /* -------------------------------------------------------------- admin */
+
+  tool(
+    "manage_project",
+    {
+      title: "Create or update a project",
+      description:
+        "Create a project (key, name, optional description and repos) or update one (name, description, repos, archived). Project keys are 2–10 letters or digits and can't change.",
+      input: z.object({
+        action: z.enum(["create", "update"]),
+        key: projectKeySchema,
+        name: z.string().trim().min(1).max(100).optional(),
+        description: markdownSchema.optional(),
+        repos: z.array(repoSchema).max(20).optional(),
+        archived: z
+          .boolean()
+          .optional()
+          .describe("update only: archive or unarchive"),
+      }),
+      output: z.object({
+        key: z.string(),
+        name: z.string(),
+        description: z.string(),
+        repos: z.array(z.string()),
+        archived: z.boolean(),
+      }),
+      annotations: UPSERT,
+    },
+    async ({ action, ...input }) => {
+      if (action === "create" && !input.name) {
+        throw new DomainError("invalid", "A new project needs a name.");
+      }
+      const project =
+        action === "create"
+          ? await createProject(input)
+          : await updateProject(input);
+      return {
+        text: `${action === "create" ? "Created" : "Updated"} project ${project.key} (${project.name}).`,
+        data: {
+          key: project.key,
+          name: project.name,
+          description: project.description,
+          repos: project.repos,
+          archived: project.archivedAt !== null,
+        },
+      };
+    },
+  );
+
+  tool(
+    "manage_labels",
+    {
+      title: "Manage labels",
+      description:
+        "List labels, or create, rename, recolor or delete one. Labels are shared by all projects.",
+      input: z.object({
+        action: z.enum(["list", "create", "update", "delete"]),
+        name: labelNameSchema
+          .optional()
+          .describe("The label (current name, for update and delete)"),
+        newName: labelNameSchema.optional().describe("update: the new name"),
+        color: labelColorSchema
+          .optional()
+          .describe(`One of ${LABEL_COLORS.join(", ")}`),
+      }),
+      output: z.object({
+        labels: z.array(
+          z.object({ name: z.string(), color: z.string(), items: z.number() }),
+        ),
+      }),
+      annotations: { ...WRITE, destructiveHint: true },
+    },
+    async ({ action, name, newName, color }) => {
+      if (action !== "list" && !name) {
+        throw new DomainError("invalid", `${action} needs the label's name.`);
+      }
+      let done = "";
+      if (action === "create") {
+        const label = await createLabel({ name, color });
+        done = `Created label ${label.name}.\n\n`;
+      } else if (action === "update") {
+        const label = await updateLabel({ name, newName, color });
+        done = `Updated label ${label.name}.\n\n`;
+      } else if (action === "delete") {
+        const deleted = await deleteLabel(name);
+        done = `Deleted label ${deleted.name}.\n\n`;
+      }
+      const labels = (await listLabels(db())).map(
+        ({ name: labelName, color: labelColor, items }) => ({
+          name: labelName,
+          color: labelColor,
+          items,
+        }),
+      );
+      return {
+        text: `${done}${labels.map((l) => `- ${l.name} (${l.color}, ${String(l.items)} items)`).join("\n") || "No labels."}`,
+        data: { labels },
+      };
+    },
+  );
+}

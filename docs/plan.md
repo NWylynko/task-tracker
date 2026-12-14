@@ -60,7 +60,7 @@ transactions, so the web UI and MCP can't drift apart.
    item to where it was, because its stage never changed. Lifting a Cancel
    works the same way: the item stays at its current stage. If things have
    changed, an agent or the owner moves it back by hand; nothing is
-   automatic. Cancel takes an optional `duplicate_of`, which also records the
+   automatic. Cancel takes an optional `duplicateOf`, which also records the
    duplicate relation.
 3. **One claim per ticket.** A claim is atomic: a conditional `UPDATE ...
 WHERE claimed_by IS NULL`. An agent can't move or re-claim a ticket that
@@ -216,6 +216,10 @@ reason. That is visible in the ticket's history.
 (a fresh server per request) and serves both 2026-07-28 and 2025-era clients
 through the legacy fallback. Host and Origin headers are validated.
 
+**Naming.** Tool names are snake_case; their fields are camelCase, the
+same as the domain layer's inputs, so a tool's input is the domain schema
+plus `agent`.
+
 **Identity.** The connection comes from the token. Each agent passes its own
 name as `agent` on every write tool. The name is required for claiming and
 defaults to the connection name elsewhere.
@@ -227,7 +231,7 @@ full guide.
 
 **Response design.** Each tool returns short markdown text plus typed
 `structuredContent` (with an `outputSchema`). Every item payload includes its
-`url`, and `allowed_moves`, which lists each stage with either `ok` or the
+`url`, and `allowedMoves`, which lists each stage with either `ok` or the
 reason it's blocked, so an agent never has to guess the rules. Errors are
 actionable `isError` results.
 
@@ -240,13 +244,13 @@ actionable `isError` results.
 | `list_projects`                | Projects with keys, repos, and counts per stage                                                                                                                                                                        |
 | `find_work`                    | Tickets ready to pick up: `todo`, unclaimed, not held, no open questions, not blocked by an unfinished `blocks` relation. Sorted by priority, then age. Filter by project                                              |
 | `my_work`                      | Everything claimed by `agent`, with its work records and latest progress. Used to resume after losing context                                                                                                          |
-| `search_items`                 | Full-text query plus filters (project, status, type, priority, label, claimed_by, held, has_open_questions, parent) with cursor pagination                                                                             |
-| `get_item`                     | The full ticket: fields, description, parent, sub-items, relations, questions, work records with their stacks, claim (stale flag), hold, latest progress, recent discussion, `allowed_moves`                           |
+| `search_items`                 | Full-text query plus filters (project, status, type, priority, label, claimedBy, held, hasOpenQuestions, parent) with cursor pagination                                                                                |
+| `get_item`                     | The full ticket: fields, description, parent, sub-items, relations, questions, work records with their stacks, claim (stale flag), hold, latest progress, recent discussion, `allowedMoves`                            |
 | `get_history`                  | Paged activity, comments and older progress updates                                                                                                                                                                    |
 | **Triage**                     |                                                                                                                                                                                                                        |
 | `create_item`                  | Raw issue or ticket. Defaults to `backlog`. Can set a parent, labels and relations                                                                                                                                     |
 | `triage_item`                  | One atomic step: rewrite the title and description, set type, priority and labels, add questions, create sub-items and move to `triaged`. It moves straight to `todo` if `ready: true` and there are no open questions |
-| `update_item`                  | Edit fields, labels and parent. Optional `if_revision` guards against overwriting a concurrent change                                                                                                                  |
+| `update_item`                  | Edit fields, labels and parent. Optional `ifRevision` guards against overwriting a concurrent change                                                                                                                   |
 | `link_items` / `unlink_items`  | `blocks`, `related`, `duplicate`                                                                                                                                                                                       |
 | **Questions**                  |                                                                                                                                                                                                                        |
 | `ask_questions`                | One or more questions for the owner                                                                                                                                                                                    |
@@ -256,8 +260,8 @@ actionable `isError` results.
 | `claim_item`                   | Claim with your `agent` name. `start: true` also moves to `in_progress`. Returns the full ticket                                                                                                                       |
 | `release_item`                 | Give up a claim, with a note. Releasing another agent's claim takes `force` and a reason, and SKILL.md says only when the owner asks                                                                                   |
 | `move_item`                    | Change stage, with gates and an optional note                                                                                                                                                                          |
-| `hold_item` / `lift_hold`      | Park or cancel with a reason (`duplicate_of` optional), or lift the hold                                                                                                                                               |
-| `record_work`                  | Create or update a branch or PR by `(repo, branch)`: PR number, URL, title, state, `stacked_on` (`repo#pr` or a branch, possibly on another ticket)                                                                    |
+| `hold_item` / `lift_hold`      | Park or cancel with a reason (`duplicateOf` optional), or lift the hold                                                                                                                                                |
+| `record_work`                  | Create or update a branch or PR by `(repo, branch)`: PR number, URL, title, state, `stackedOn` (`repo#pr` or a branch, possibly on another ticket)                                                                     |
 | `get_stack`                    | The whole stack around a branch or PR, across tickets: what it's based on, and what's stacked on it and needs a rebase when it merges                                                                                  |
 | `post_progress`                | A short progress update, attached to a branch or PR                                                                                                                                                                    |
 | `add_comment`                  | A discussion comment (separate from progress updates)                                                                                                                                                                  |
@@ -300,7 +304,7 @@ Outline:
 5. Claiming: claim before you start, one claim per ticket, never steal a
    claim, release when you stop, and resume with `my_work`
 6. Work records: record the branch as soon as it exists and the PR as soon
-   as it opens, keep the state current, and set `stacked_on`
+   as it opens, keep the state current, and set `stackedOn`
 7. Stacked PRs: across tickets, what to do when a base merges, and
    `get_stack`
 8. Progress updates versus discussion: post progress when you start, when

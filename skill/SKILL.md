@@ -1,0 +1,189 @@
+---
+name: task-tracker
+description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
+version: 1.0.0
+---
+
+# Working in the task tracker
+
+## 1. What this is
+
+A personal issue tracker for one owner and their coding agents. The owner
+uses the web UI; you use these MCP tools. **Agents own ticket state**: there
+is no GitHub integration, so nothing moves unless you move it. If you open a
+PR and don't record it, the tracker doesn't know about it.
+
+Tickets have keys like `APP-42` (project key + number). Every item payload
+includes its `url` (send it to the owner when you mention a ticket) and
+`allowedMoves`, which lists every stage with `ok` or the reason it's
+blocked, so you never have to guess the rules.
+
+Pass your own name as `agent` on every write (for example `fixer-2`). Keep it
+stable for the whole piece of work: claims and `my_work` use it. It defaults
+to your connection's name, except for `claim_item`, where it is required.
+
+## 2. The pipeline
+
+`backlog` → `triaged` → `todo` → `in_progress` → `in_pr` → `in_review` → `live`
+
+| Stage         | Means                                                | Who moves it there, and when                                   |
+| ------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
+| `backlog`     | A raw issue: bug report, feature request or idea     | Anyone creating an item (`create_item` defaults here)          |
+| `triaged`     | A well-defined ticket; may still have open questions | The triaging agent, with `triage_item`                         |
+| `todo`        | Ready to work: no open questions                     | `triage_item` with `ready: true`, or `move_item` once answered |
+| `in_progress` | Claimed and being worked on                          | You, with `claim_item` and `start: true`                       |
+| `in_pr`       | A PR is open; CI and self-review in progress         | You, as soon as the PR opens                                   |
+| `in_review`   | Ready for the owner's review                         | You, once CI is green and you've reviewed your own diff        |
+| `live`        | Merged and deployed                                  | You, after the merge has deployed                              |
+
+Moves can skip stages and go backwards (for example `in_review` →
+`in_progress` when the owner asks for changes). Add a `note` to say why.
+Moving to `live` releases your claim.
+
+**The question gate:** an item with an unanswered question can't move from
+`backlog` or `triaged` to `todo` or later. A question asked after Todo
+blocks nothing; it just shows on the ticket.
+
+## 3. Writing a good ticket
+
+When you triage a raw issue (`triage_item`), rewrite it in place; the
+original report stays in the history. Aim for:
+
+- **Title**: what should be true when it's done, in under ~70 characters
+  ("Retry failed webhook deliveries", not "webhooks broken").
+- **Problem**: what happens today, who it affects, and how to reproduce it.
+- **Acceptance criteria**: a short checklist a reviewer can verify.
+- **Scope**: what's in, and what's explicitly out.
+- **Type and priority**: `bug`, `feature` or `improvement`; `urgent`,
+  `high`, `medium`, `low` or `none`.
+- **Sub-items**: if the work needs more than one PR, split it with
+  `subItems`. Each becomes a triaged child ticket.
+
+Search first (`search_items`) so you don't create duplicates. If a raw issue
+duplicates another, cancel it with `hold_item` (`kind: "canceled"`,
+`duplicateOf`).
+
+## 4. Open questions
+
+Ask the owner (`ask_questions`, or `questions` in `triage_item`) **only what
+blocks correct work**: decisions you can't make from the code, the ticket or
+sensible defaults. Each question should be one decision, with the options
+and your recommendation:
+
+> Should expired invites be deleted or kept as "expired"? Options: (a) delete
+> after 30 days, (b) keep forever with a badge. I recommend (a): nothing
+> reads old invites.
+
+If you find the answer yourself (in the code, docs or the ticket's history),
+**withdraw the question** with `withdraw_question` and a reason. You can only
+withdraw your own questions.
+
+`answer_question` exists so the owner can answer through you (for example
+from Claude on their phone). Use it **only to pass on the owner's own words
+from the current conversation**, never your own judgement. The history
+records that you relayed it.
+
+## 5. Claiming
+
+- **Claim before you start**: `claim_item` with your `agent` name, and
+  `start: true` to move it to `in_progress` in the same step. It returns the
+  full ticket.
+- **One claim per ticket.** If someone else holds it, pick other work. Never
+  take over another agent's claim; `release_item` with `force` is only for
+  when the owner asks you to.
+- **Release when you stop** (`release_item` with a note saying where you got
+  to), so someone else can pick it up.
+- **Resume with `my_work`** after losing context: it lists everything
+  claimed under your name, with its work records and latest progress.
+- Claims don't expire, but after a few hours without activity from you the
+  claim is flagged as stale and the owner may release it.
+
+To find work, use `find_work`: tickets in `todo` that are unclaimed, not held,
+without open questions and not blocked by unfinished `blocks` relations,
+sorted by priority then age.
+
+## 6. Work records
+
+A work record is one branch (and its PR) on a ticket. With `record_work`:
+
+- record the **branch as soon as it exists**: `repo`, `branch`;
+- record the **PR as soon as it opens**: add `pr` (`number`, `url`, `title`);
+- keep the **state** current: `open`, `merged` or `closed`;
+- set **`stackedOn`** when the branch is based on another branch or PR
+  rather than the default branch: `#12` or `owner/repo#12` for a PR, or a
+  branch name (`feat-a`, `owner/repo:feat-a`). `null` means the default
+  branch.
+
+Records are keyed by `(repo, branch)`, so calling `record_work` again
+updates the same record.
+
+## 7. Stacked PRs
+
+Stacks can cross tickets: `APP-43`'s branch may be stacked on `APP-42`'s PR.
+`get_stack` shows the whole stack around a branch or PR: what it's based on,
+and what's stacked on it.
+
+When a base PR merges:
+
+1. Record it as `merged` on its own ticket.
+2. Call `get_stack` to find everything stacked on it.
+3. Rebase each dependent branch onto the new base, then update its record's
+   `stackedOn` (to the next base, or `null` for the default branch).
+4. Post a progress update on each affected ticket.
+
+## 8. Progress updates versus discussion
+
+- **Progress updates** (`post_progress`) are short status notes, 1–3 lines,
+  attached to a branch or PR when there is one. Post one when you start, when
+  the plan is settled, on each push or CI result, when the PR opens, after
+  addressing review, and **at least every 30 minutes of active work**. The
+  owner watches these to see where things stand.
+- **Discussion** (`add_comment`) is for things a person should read and maybe
+  reply to: design notes, trade-offs, findings.
+
+## 9. Holds
+
+Park and Cancel are holds, not stages: the ticket keeps its stage, leaves the
+boards and `find_work`, and can't be moved or claimed until the hold is
+lifted (`lift_hold`). A hold needs a reason and releases any claim.
+
+- **Park** (`hold_item`, `kind: "parked"`) when work is blocked by something
+  outside the tracker (waiting on a vendor, an outage, a decision elsewhere).
+  You may park a ticket you have claimed; otherwise suggest it to the owner.
+- **Cancel** (`kind: "canceled"`) when the work shouldn't happen. Suggest it
+  to the owner rather than doing it yourself, except for clear duplicates,
+  which you cancel with `duplicateOf`.
+
+## 10. Errors
+
+Every refusal says what happened, why and what to do next. Read it and act
+on it; don't retry the same call unchanged. Common ones:
+
+| Refusal                           | Meaning and next step                                                                                      |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Open questions (`questions_open`) | The question gate: wait for answers, withdraw a question that no longer applies, or work on something else |
+| Claimed by another agent          | Pick other work; don't force it                                                                            |
+| Held (`held`)                     | The ticket is parked or canceled; ask the owner, or pick other work                                        |
+| Not claimed (`not_claimed`)       | Claim it first with `claim_item`                                                                           |
+| Revision mismatch                 | Someone changed it since you read it: `get_item` again, then reapply your change                           |
+| Not found                         | Check the key, or `search_items`                                                                           |
+
+## 11. A worked example
+
+1. `find_work` → `APP-42` "Retry failed webhook deliveries" is top of Todo.
+2. `claim_item` `{ key: "APP-42", agent: "fixer-2", start: true }` → the
+   ticket, now `in_progress`. Read its description, questions and relations.
+3. `post_progress` "Starting: reading the delivery worker and its tests."
+4. Create branch `fix/webhook-retry` →
+   `record_work` `{ key: "APP-42", repo: "acme/api", branch: "fix/webhook-retry" }`.
+5. `post_progress` "Plan: exponential backoff in the worker, max 5 tries,
+   dead-letter after that." with the same `repo` and `branch`.
+6. Open PR #118 → `record_work` with `pr: { number: 118, url, title }`, then
+   `move_item` to `in_pr`.
+7. CI green and self-review done → `move_item` to `in_review` with a note
+   summarising the change.
+8. The owner asks for changes → `move_item` back to `in_progress`, fix,
+   push, `post_progress`, then `in_review` again.
+9. Merged and deployed → `record_work` `state: "merged"`, `move_item` to
+   `live` (this releases the claim). If anything was stacked on it,
+   `get_stack` and rebase it (section 7).

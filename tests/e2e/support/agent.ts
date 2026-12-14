@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { expect, type Page } from "@playwright/test";
 import { BASE_URL } from "./settings";
 
 /**
@@ -67,4 +68,40 @@ export async function exchangeCode(
     access_token: string;
     refresh_token: string;
   };
+}
+
+/**
+ * Opens an agent's authorization URL in a browser without Cloudflare Access
+ * (the agent's device) and returns the code /connect shows. The agent's
+ * loopback callback is answered by the test so the page can settle there.
+ */
+export async function openConnect(page: Page, authorizeUrl: string) {
+  await page.route(`${CALLBACK}**`, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<p>Signed in.</p>" }),
+  );
+  await page.goto(authorizeUrl);
+  await expect(page).toHaveURL(/\/connect\?/);
+  const code = page.getByTestId("connect-code");
+  await expect(code).toHaveText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  return (await code.textContent()) ?? "";
+}
+
+/** The owner approves a code in Settings → Agents, naming the connection. */
+export async function approveInSettings(
+  page: Page,
+  code: string,
+  name: string,
+  clientName: string,
+) {
+  await page.goto("/settings");
+  const agents = page.getByRole("region", { name: "Agents" });
+  await agents.getByLabel("Connection code").fill(code);
+  await agents.getByRole("button", { name: "Continue" }).click();
+  const approve = agents.getByRole("form", { name: "Approve connection" });
+  await expect(approve).toContainText(clientName);
+  await approve.getByLabel("Connection name").fill(name);
+  await approve.getByRole("button", { name: "Approve" }).click();
+  await expect(
+    page.getByText(`Approved ${clientName} as ${name}.`),
+  ).toBeVisible();
 }

@@ -1,24 +1,11 @@
-import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
   CALLBACK,
   MCP_URL,
   exchangeCode,
+  openConnect,
   registerAgent,
 } from "./support/agent";
-
-/** Opens the agent's sign-in in a browser without Cloudflare Access. */
-async function openConnect(page: Page, authorizeUrl: string) {
-  // The agent's loopback listener: answer the redirect so the page settles.
-  await page.route(`${CALLBACK}**`, (route) =>
-    route.fulfill({ contentType: "text/html", body: "<p>Signed in.</p>" }),
-  );
-  await page.goto(authorizeUrl);
-  await expect(page).toHaveURL(/\/connect\?/);
-  const code = page.getByTestId("connect-code");
-  await expect(code).toHaveText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  return (await code.textContent()) ?? "";
-}
 
 test("an agent connects after the owner approves its code in Settings", async ({
   page,
