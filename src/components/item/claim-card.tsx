@@ -59,7 +59,7 @@ export function ClaimCard({
           className={cn(
             "text-xs",
             claim.stale
-              ? "text-amber-600 dark:text-amber-400"
+              ? "text-amber-700 dark:text-amber-400"
               : "text-muted-foreground",
           )}
         >

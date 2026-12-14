@@ -1,4 +1,9 @@
 import type { NextConfig } from "next";
+import {
+  COOP_HEADER,
+  COOP_SOURCE,
+  securityHeaders,
+} from "./src/lib/security-headers";
 
 const nextConfig: NextConfig = {
   output: "standalone",
@@ -10,6 +15,13 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/mcp": ["./skill/**"],
     "/skill.md": ["./skill/**"],
+  },
+  headers() {
+    const dev = process.env.NODE_ENV === "development";
+    return Promise.resolve([
+      { source: "/:path*", headers: securityHeaders(dev) },
+      { source: COOP_SOURCE, headers: [COOP_HEADER] },
+    ]);
   },
   turbopack: {
     rules: {

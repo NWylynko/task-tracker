@@ -140,9 +140,9 @@ export function CreateItemDialog({
             ) : null}
             {projects.length > 1 && !parent ? (
               <Field>
-                <FieldLabel>Project</FieldLabel>
+                <FieldLabel htmlFor="item-project">Project</FieldLabel>
                 <Select value={project} onValueChange={setProject}>
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="item-project" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -197,14 +197,14 @@ export function CreateItemDialog({
             </Field>
             <div className="grid grid-cols-2 gap-4">
               <Field>
-                <FieldLabel>Priority</FieldLabel>
+                <FieldLabel htmlFor="item-priority">Priority</FieldLabel>
                 <Select
                   value={priority}
                   onValueChange={(value) => {
                     setPriority(value as ItemPriority);
                   }}
                 >
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="item-priority" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -218,14 +218,14 @@ export function CreateItemDialog({
                 </Select>
               </Field>
               <Field>
-                <FieldLabel>Start in</FieldLabel>
+                <FieldLabel htmlFor="item-start">Start in</FieldLabel>
                 <Select
                   value={status}
                   onValueChange={(value) => {
                     setStatus(value as typeof status);
                   }}
                 >
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="item-start" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

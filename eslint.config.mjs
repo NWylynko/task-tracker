@@ -43,7 +43,7 @@ export default defineConfig([
   },
   {
     // Playwright fixtures call their own `use`, not React's.
-    files: ["tests/e2e/**"],
+    files: ["tests/e2e/**", "tests/screenshots/**"],
     rules: { "react-hooks/rules-of-hooks": "off" },
   },
   globalIgnores([

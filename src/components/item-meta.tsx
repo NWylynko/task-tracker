@@ -37,7 +37,7 @@ const WORK_META: Record<
 > = {
   open: {
     icon: GitPullRequestIcon,
-    className: "text-emerald-600 dark:text-emerald-400",
+    className: "text-emerald-700 dark:text-emerald-400",
     label: "open",
   },
   merged: {
@@ -47,7 +47,7 @@ const WORK_META: Record<
   },
   closed: {
     icon: GitPullRequestClosedIcon,
-    className: "text-red-600 dark:text-red-400",
+    className: "text-red-700 dark:text-red-400",
     label: "closed",
   },
 };

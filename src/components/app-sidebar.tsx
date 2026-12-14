@@ -62,65 +62,71 @@ async function ProjectLinks() {
 export function AppSidebar() {
   return (
     <Sidebar collapsible="offcanvas">
-      <SidebarHeader>
-        <Link
-          href="/"
-          className="flex items-center gap-2 px-2 py-1.5 font-semibold"
-        >
-          <CheckSquareIcon className="size-5" />
-          Task Tracker
-        </Link>
-      </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Projects</SidebarGroupLabel>
-          <CreateProjectDialog
-            trigger={
-              <SidebarGroupAction title="New project">
-                <PlusIcon /> <span className="sr-only">New project</span>
-              </SidebarGroupAction>
-            }
-          />
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <Suspense
-                fallback={["w-3/4", "w-2/3", "w-1/2"].map((width) => (
-                  <div key={width} className="flex h-8 items-center gap-2 px-2">
-                    <Skeleton className="size-5 rounded" />
-                    <Skeleton className={`h-4 ${width}`} />
-                  </div>
-                ))}
-              >
-                <ProjectLinks />
-              </Suspense>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        <SidebarGroup>
-          <SidebarGroupLabel>On hold</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <NavLink href="/parked" icon={<PauseCircleIcon />}>
-                Parked
+      {/* shadcn's sidebar is plain divs; this makes it a landmark. */}
+      <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col">
+        <SidebarHeader>
+          <Link
+            href="/"
+            className="flex items-center gap-2 px-2 py-1.5 font-semibold"
+          >
+            <CheckSquareIcon className="size-5" />
+            Task Tracker
+          </Link>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Projects</SidebarGroupLabel>
+            <CreateProjectDialog
+              trigger={
+                <SidebarGroupAction title="New project">
+                  <PlusIcon /> <span className="sr-only">New project</span>
+                </SidebarGroupAction>
+              }
+            />
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <Suspense
+                  fallback={["w-3/4", "w-2/3", "w-1/2"].map((width) => (
+                    <div
+                      key={width}
+                      className="flex h-8 items-center gap-2 px-2"
+                    >
+                      <Skeleton className="size-5 rounded" />
+                      <Skeleton className={`h-4 ${width}`} />
+                    </div>
+                  ))}
+                >
+                  <ProjectLinks />
+                </Suspense>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          <SidebarGroup>
+            <SidebarGroupLabel>On hold</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <NavLink href="/parked" icon={<PauseCircleIcon />}>
+                  Parked
+                </NavLink>
+                <NavLink href="/canceled" icon={<XCircleIcon />}>
+                  Canceled
+                </NavLink>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter>
+          <div className="flex items-center justify-between">
+            <SidebarMenu className="flex-1">
+              <NavLink href="/settings" icon={<SettingsIcon />} match="prefix">
+                Settings
               </NavLink>
-              <NavLink href="/canceled" icon={<XCircleIcon />}>
-                Canceled
-              </NavLink>
             </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-      <SidebarFooter>
-        <div className="flex items-center justify-between">
-          <SidebarMenu className="flex-1">
-            <NavLink href="/settings" icon={<SettingsIcon />} match="prefix">
-              Settings
-            </NavLink>
-          </SidebarMenu>
-          <ThemeToggle />
-        </div>
-      </SidebarFooter>
-      <SidebarRail />
+            <ThemeToggle />
+          </div>
+        </SidebarFooter>
+        <SidebarRail />
+      </nav>
     </Sidebar>
   );
 }

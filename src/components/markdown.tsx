@@ -3,6 +3,7 @@ import { MarkdownAsync } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createHighlighter, type Highlighter } from "shiki";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { markdownComponents } from "@/components/markdown-components";
 import { remarkItemKeys } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 
@@ -52,23 +53,7 @@ export async function Markdown({
             },
           ],
         ]}
-        components={{
-          a: ({ href, children, ...props }) => {
-            const external =
-              typeof href === "string" && /^https?:\/\//.test(href);
-            return (
-              <a
-                href={href}
-                {...(external
-                  ? { target: "_blank", rel: "noreferrer noopener" }
-                  : {})}
-                {...props}
-              >
-                {children}
-              </a>
-            );
-          },
-        }}
+        components={markdownComponents}
       >
         {source}
       </MarkdownAsync>

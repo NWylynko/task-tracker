@@ -61,7 +61,8 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  /* Darker than shadcn's 0.556 so muted text passes 4.5:1 on --muted too. */
+  --muted-foreground: oklch(0.52 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -131,12 +132,24 @@
   }
   html {
     @apply font-sans;
+    /* Anchors (/settings#agents) and focused fields land below the sticky
+       h-12 header instead of under it. */
+    scroll-padding-top: 4rem;
   }
 }
 
-/* Shiki renders both themes; pick by the active color scheme. */
+/*
+ * Shiki renders both themes into CSS variables (defaultColor: false); pick
+ * by the active color scheme. !important beats the typography plugin's pre
+ * colours.
+ */
 .shiki {
   @apply overflow-x-auto rounded-md border px-3 py-2 text-[0.8125rem] leading-relaxed;
+}
+.shiki,
+.shiki span {
+  color: var(--shiki-light) !important;
+  background-color: var(--shiki-light-bg) !important;
 }
 .dark .shiki,
 .dark .shiki span {

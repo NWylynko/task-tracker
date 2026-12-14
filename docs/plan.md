@@ -446,3 +446,8 @@ subscriptions. The data model leaves room for each of them.
   manual decision.
 - No Linear importer.
 - Work goes straight to `main`, one commit per milestone, keeping it green.
+- The Content Security Policy has no nonces. Cache Components prerenders
+  static shells, which can't carry a per-request nonce, so inline scripts are
+  allowed; everything else is limited to the app's own origin (images to any
+  https origin). Cross-Origin-Opener-Policy is left off `/connect` and
+  `/api/auth/*`, where Claude's sign-in popup must keep its opener.

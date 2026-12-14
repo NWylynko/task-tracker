@@ -1,5 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { expect, type Page } from "@playwright/test";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { expect, type Browser, type Page } from "@playwright/test";
 import { BASE_URL } from "./settings";
 
 /**
@@ -104,4 +108,56 @@ export async function approveInSettings(
   await expect(
     page.getByText(`Approved ${clientName} as ${name}.`),
   ).toBeVisible();
+}
+
+/**
+ * Signs an agent in through the real PIN flow (its browser shows the code,
+ * the owner approves it on `ownerPage`) and returns a connected MCP client.
+ */
+export async function signInAgent(
+  browser: Browser,
+  ownerPage: Page,
+  connectionName: string,
+) {
+  const agent = await registerAgent("E2E Agent");
+  const agentContext = await browser.newContext();
+  try {
+    const agentPage = await agentContext.newPage();
+    const code = await openConnect(agentPage, agent.authorizeUrl);
+    await approveInSettings(ownerPage, code, connectionName, "E2E Agent");
+    await agentPage.waitForURL(new RegExp(`^${CALLBACK}\\?`));
+    const callback = new URL(agentPage.url());
+    const tokens = await exchangeCode(
+      agent,
+      callback.searchParams.get("code") ?? "",
+    );
+    const client = new Client({ name: "e2e-agent", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(MCP_URL), {
+        requestInit: {
+          headers: { authorization: `Bearer ${tokens.access_token}` },
+        },
+      }),
+    );
+    return client;
+  } finally {
+    await agentContext.close();
+  }
+}
+
+/** Calls an MCP tool that must succeed; returns its structured content. */
+export async function callTool(
+  client: Client,
+  name: string,
+  args: Record<string, unknown>,
+) {
+  const result = (await client.callTool({ name, arguments: args })) as {
+    isError?: boolean;
+    content: { text?: string }[];
+    structuredContent?: Record<string, unknown>;
+  };
+  if (result.isError) {
+    throw new Error(`${name}: ${result.content[0]?.text ?? ""}`);
+  }
+  return result.structuredContent ?? {};
 }

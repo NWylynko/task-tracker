@@ -17,7 +17,9 @@ export default function NotFound() {
         <EmptyMedia variant="icon">
           <SearchXIcon />
         </EmptyMedia>
-        <EmptyTitle>Not found</EmptyTitle>
+        <EmptyTitle>
+          <h1>Not found</h1>
+        </EmptyTitle>
         <EmptyDescription>
           There&apos;s no project or ticket here. Check the key, or search with
           ⌘K.

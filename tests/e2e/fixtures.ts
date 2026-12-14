@@ -20,9 +20,18 @@ export function uniqueKey(prefix = "E") {
   return key;
 }
 
-/** Every page starts signed in, as Cloudflare Access would leave it. */
+/**
+ * Every page starts signed in, as Cloudflare Access would leave it, and any
+ * Content Security Policy violation fails the test.
+ */
 export const test = base.extend({
   context: async ({ context }, use) => {
+    const violations: string[] = [];
+    context.on("console", (message) => {
+      if (/Content Security Policy/i.test(message.text())) {
+        violations.push(message.text());
+      }
+    });
     await context.addCookies([
       {
         name: "CF_Authorization",
@@ -34,6 +43,7 @@ export const test = base.extend({
       },
     ]);
     await use(context);
+    expect(violations, "Content Security Policy violations").toEqual([]);
   },
 });
 

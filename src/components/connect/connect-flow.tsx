@@ -141,7 +141,9 @@ export function ConnectFlow() {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Connect an agent</CardTitle>
+          <CardTitle>
+            <h1>Connect an agent</h1>
+          </CardTitle>
           <CardDescription className="flex items-center gap-2">
             <LoaderCircleIcon className="size-4 animate-spin" aria-hidden />
             Preparing a code…
@@ -161,7 +163,7 @@ export function ConnectFlow() {
             ) : (
               <CircleAlertIcon className="size-5 text-amber-500" aria-hidden />
             )}
-            {state.title}
+            <h1>{state.title}</h1>
           </CardTitle>
           <CardDescription>{state.message}</CardDescription>
         </CardHeader>
@@ -173,7 +175,9 @@ export function ConnectFlow() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Connect {approval.clientName}</CardTitle>
+        <CardTitle>
+          <h1>Connect {approval.clientName}</h1>
+        </CardTitle>
         <CardDescription>
           To let this agent use the tracker, open{" "}
           <Link

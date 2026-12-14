@@ -89,7 +89,7 @@ export function Relations({
               href={`/${relation.item.key}`}
               className={cn(
                 "flex min-w-0 flex-1 items-center gap-1.5 hover:underline",
-                relation.item.holdKind && "opacity-60",
+                relation.item.holdKind && "text-muted-foreground",
               )}
             >
               <span className="font-mono text-xs text-muted-foreground">
