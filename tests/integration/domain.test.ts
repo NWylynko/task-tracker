@@ -25,6 +25,7 @@ import {
   askQuestions,
   withdrawQuestion,
 } from "@/server/domain/questions";
+import { addLink, removeLink } from "@/server/domain/links";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { getStack, recordWork } from "@/server/domain/work";
 import { agent, expectRefusal, owner } from "../support/actors";
@@ -709,6 +710,111 @@ describe("relations, search and finding work", () => {
     const live = narrow.groups.find((group) => group.status === "live");
     expect(live?.items).toHaveLength(0);
     expect(live?.hidden).toBe(1);
+  });
+});
+
+describe("external links", () => {
+  const LINEAR =
+    "https://linear.app/clubhouse/issue/TASK-260/retry-webhook-deliveries";
+
+  it("adds, retitles, lists, searches and removes links", async () => {
+    const key = await project();
+    const ticket = await item(key, { title: "Copied from Linear" });
+
+    const added = await addLink(agent("migrator"), {
+      key: ticket,
+      url: `  ${LINEAR}  `,
+    });
+    expect(added).toMatchObject({ url: LINEAR, title: null, changed: true });
+    // Adding it again is a no-op; with a title it retitles.
+    expect(
+      (await addLink(agent("migrator"), { key: ticket, url: LINEAR })).changed,
+    ).toBe(false);
+    const retitled = await addLink(owner, {
+      key: ticket,
+      url: LINEAR,
+      title: "TASK-260 in Linear",
+    });
+    expect(retitled).toMatchObject({
+      title: "TASK-260 in Linear",
+      changed: true,
+    });
+    await addLink(owner, {
+      key: ticket,
+      url: "https://github.com/acme/web/issues/9",
+    });
+
+    const view = await detail(ticket);
+    expect(view.links).toEqual([
+      expect.objectContaining({
+        url: LINEAR,
+        title: "TASK-260 in Linear",
+        addedBy: "migrator",
+      }),
+      expect.objectContaining({
+        url: "https://github.com/acme/web/issues/9",
+        title: null,
+        addedBy: "Owner",
+      }),
+    ]);
+
+    // Found by the Linear key, the whole URL, a URL word or the title.
+    for (const query of ["TASK-260", LINEAR, "clubhouse", "Linear"]) {
+      const { items: found } = await searchItems(database.db, {
+        project: key,
+        query,
+      });
+      expect(
+        found.map((i) => i.key),
+        query,
+      ).toEqual([ticket]);
+    }
+
+    const { entries } = await getTimeline(database.db, ticket, {
+      include: ["activity"],
+    });
+    const kinds = entries.flatMap((entry) =>
+      entry.type === "activity" ? [entry.kind] : [],
+    );
+    expect(kinds.filter((kind) => kind === "link_added")).toHaveLength(3);
+
+    await removeLink(owner, { key: ticket, url: LINEAR });
+    expect((await detail(ticket)).links.map((link) => link.url)).toEqual([
+      "https://github.com/acme/web/issues/9",
+    ]);
+    await expectRefusal(
+      removeLink(owner, { key: ticket, url: LINEAR }),
+      "no_change",
+    );
+    const { items: gone } = await searchItems(database.db, {
+      project: key,
+      query: "TASK-260",
+    });
+    expect(gone).toEqual([]);
+  });
+
+  it("takes only https URLs, and only from the claimant", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    for (const url of [
+      "http://linear.app/x",
+      "javascript:alert(1)",
+      "https://",
+      "https://example.com/a b",
+      "ftp://example.com",
+    ]) {
+      await expectRefusal(addLink(owner, { key: ticket, url }), "invalid");
+    }
+    await claimItem(agent("alice"), { key: ticket, start: true });
+    await expectRefusal(
+      addLink(agent("bob"), { key: ticket, url: "https://example.com" }),
+      "claimed_by_other",
+    );
+    await addLink(agent("alice"), { key: ticket, url: "https://example.com" });
+    await expectRefusal(
+      removeLink(agent("bob"), { key: ticket, url: "https://example.com" }),
+      "claimed_by_other",
+    );
   });
 });
 

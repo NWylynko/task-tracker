@@ -19,6 +19,7 @@ import {
   type HoldInfo,
   type ItemDetail,
   type ItemSummary,
+  type LinkView,
   type ProjectSummary,
   type QuestionView,
   type RelationView,
@@ -148,6 +149,13 @@ const relationOut = z.object({
   item: itemRefOut.extend({ holdKind: z.enum(HOLD_KINDS).nullable() }),
 });
 
+export const linkOut = z.object({
+  url: z.string(),
+  title: z.string().nullable(),
+  addedBy: z.string(),
+  addedAt: iso,
+});
+
 /** An item after a change: its summary, revision and where it can go next. */
 export const itemStateOut = itemOut.extend({
   revision: z.number(),
@@ -160,6 +168,7 @@ export const itemDetailOut = itemStateOut.extend({
   parent: itemRefOut.nullable(),
   children: z.array(itemOut),
   relations: z.array(relationOut),
+  links: z.array(linkOut).describe("External links (Linear, GitHub, docs)"),
   blockedBy: z.array(itemRefOut),
   questions: z.array(questionOut),
   workRecords: z.array(workRecordOut),
@@ -304,6 +313,15 @@ function toRelationOut(relation: RelationView) {
   };
 }
 
+export function toLinkOut(link: LinkView) {
+  return {
+    url: link.url,
+    title: link.title,
+    addedBy: link.addedBy,
+    addedAt: link.addedAt,
+  };
+}
+
 function toAllowedMoveOut(move: AllowedMove) {
   return {
     status: move.status,
@@ -349,6 +367,7 @@ export function toItemDetailOut(item: ItemDetail, discussion: CommentView[]) {
     parent: item.parent && toItemRefOut(item.parent),
     children: item.children.map(toItemOut),
     relations: item.relations.map(toRelationOut),
+    links: item.links.map(toLinkOut),
     blockedBy: item.blockedBy.map(toItemRefOut),
     questions: item.questions.map(toQuestionOut),
     workRecords: item.workRecords.map(toWorkRecordOut),
@@ -542,6 +561,17 @@ export function itemMarkdown(
     if (item.blockedBy.length > 0) {
       out.push(
         `- Unfinished blockers: ${item.blockedBy.map((b) => b.key).join(", ")}`,
+      );
+    }
+  }
+
+  if (item.links.length > 0) {
+    out.push("", "## Links");
+    for (const link of item.links) {
+      out.push(
+        link.title
+          ? `- [${link.title.replace(/[[\]\\]/g, "\\$&")}](<${link.url}>)`
+          : `- <${link.url}>`,
       );
     }
   }

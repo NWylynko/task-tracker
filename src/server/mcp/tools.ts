@@ -8,6 +8,7 @@ import { addComment, postProgress } from "@/server/domain/comments";
 import { DomainError } from "@/server/domain/errors";
 import {
   addCommentInput,
+  addLinkInput,
   agentNameSchema,
   askQuestionsInput,
   answerQuestionInput,
@@ -26,6 +27,7 @@ import {
   projectKeySchema,
   recordWorkInput,
   releaseItemInput,
+  removeLinkInput,
   repoSchema,
   triageItemInput,
   updateItemInput,
@@ -58,6 +60,7 @@ import {
   askQuestions,
   withdrawQuestion,
 } from "@/server/domain/questions";
+import { addLink, removeLink } from "@/server/domain/links";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { getStack, getStackInput, recordWork } from "@/server/domain/work";
 import { logger } from "@/server/logger";
@@ -99,6 +102,8 @@ export const TOOL_NAMES = [
   "update_item",
   "link_items",
   "unlink_items",
+  "add_link",
+  "remove_link",
   "ask_questions",
   "withdraw_question",
   "answer_question",
@@ -628,6 +633,64 @@ export function registerTools(server: McpServer, connection: Connection) {
           to: result.to,
           kind: result.kind,
           changed: result.removed,
+        },
+      };
+    },
+  );
+
+  /* ----------------------------------------------------- external links */
+
+  const linkOutput = z.object({
+    key: z.string(),
+    url: z.string(),
+    title: z.string().nullable(),
+    changed: z.boolean(),
+  });
+
+  tool(
+    "add_link",
+    {
+      title: "Add an external link",
+      description:
+        "Link an item to something outside the tracker: the Linear ticket it came from, a GitHub issue, a doc. https URLs only, with an optional title. Adding a URL the item already links updates its title; otherwise it changes nothing, so retries are safe. Link other tickets with link_items instead.",
+      input: withAgent(addLinkInput),
+      output: linkOutput,
+      annotations: UPSERT,
+    },
+    async (args) => {
+      const result = await addLink(actorFor(args.agent), args);
+      return {
+        text: result.changed
+          ? `Linked ${result.key} to ${result.url}.`
+          : `${result.key} already links ${result.url}.`,
+        data: {
+          key: result.key,
+          url: result.url,
+          title: result.title,
+          changed: result.changed,
+        },
+      };
+    },
+  );
+
+  tool(
+    "remove_link",
+    {
+      title: "Remove an external link",
+      description: "Remove an external link (by its URL) from an item.",
+      input: withAgent(removeLinkInput),
+      output: linkOutput,
+      annotations: { ...UPSERT, destructiveHint: true },
+    },
+    async (args) => {
+      const result = await removeLink(actorFor(args.agent), args);
+      return {
+        text: `Removed the link to ${result.url} from ${result.key}.`,
+        data: {
+          key: result.key,
+          url: result.url,
+          title: result.title,
+          changed: result.changed,
         },
       };
     },

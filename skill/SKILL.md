@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.2.0
+version: 1.3.0
 ---
 
 # Working in the task tracker
@@ -58,6 +58,13 @@ original report stays in the history. Aim for:
   `high`, `medium`, `low` or `none`.
 - **Sub-items**: if the work needs more than one PR, split it with
   `subItems`. Each becomes a triaged child ticket.
+
+**External links**: link a ticket to things outside the tracker (the Linear
+ticket it came from, a GitHub issue, a doc) with `add_link` (https URL, optional
+title) rather than pasting URLs into the description; `remove_link` takes one
+off. `get_item` lists them, and `search_items` finds a ticket by any part of a
+linked URL (`TASK-260`, or the whole Linear URL). Link other tickets in the
+tracker with `link_items`.
 
 Search first (`search_items`) so you don't create duplicates. If a raw issue
 duplicates another, cancel it with `hold_item` (`kind: "canceled"`,

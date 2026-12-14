@@ -30,6 +30,7 @@ import {
   askQuestions,
   withdrawQuestion,
 } from "@/server/domain/questions";
+import { addLink, removeLink } from "@/server/domain/links";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { logger } from "@/server/logger";
 
@@ -120,6 +121,14 @@ export async function linkItemsAction(input: unknown) {
 
 export async function unlinkItemsAction(input: unknown) {
   return run((owner) => unlinkItems(owner, input));
+}
+
+export async function addLinkAction(input: unknown) {
+  return run((owner) => addLink(owner, input));
+}
+
+export async function removeLinkAction(input: unknown) {
+  return run((owner) => removeLink(owner, input));
 }
 
 export async function addCommentAction(input: unknown) {

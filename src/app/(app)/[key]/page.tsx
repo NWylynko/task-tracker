@@ -24,6 +24,7 @@ import {
   EditAnswer,
   OpenQuestion,
 } from "@/components/item/questions";
+import { ExternalLinks } from "@/components/item/external-links";
 import { Relations } from "@/components/item/relations";
 import { Timeline } from "@/components/item/timeline";
 import { TitleEditor } from "@/components/item/title-editor";
@@ -314,6 +315,13 @@ async function Item({
 
         <Section title="Related">
           <Relations itemKey={item.key} relations={item.relations} />
+        </Section>
+
+        <Section title="Links">
+          <ExternalLinks
+            itemKey={item.key}
+            links={item.links.map(({ url, title }) => ({ url, title }))}
+          />
         </Section>
 
         {settled.length > 0 ? (

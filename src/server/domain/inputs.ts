@@ -225,6 +225,33 @@ export const linkItemsInput = z.object({
   ),
 });
 
+/* --------------------------------------------------------- external links */
+
+export const linkUrlSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .regex(/^https:\/\/\S+$/, "Links must be https:// URLs, without spaces.")
+  .pipe(z.url({ protocol: /^https$/, error: "Links must be https:// URLs." }))
+  .describe("An https:// URL outside the tracker (Linear, GitHub, a doc)");
+
+export const addLinkInput = z.object({
+  key: itemKeySchema,
+  url: linkUrlSchema,
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .optional()
+    .describe("Optional; shown instead of the URL"),
+});
+
+export const removeLinkInput = z.object({
+  key: itemKeySchema,
+  url: linkUrlSchema,
+});
+
 /* ----------------------------------------------------------- work records */
 
 export const recordWorkInput = z.object({

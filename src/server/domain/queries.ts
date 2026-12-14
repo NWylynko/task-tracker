@@ -23,6 +23,7 @@ import {
   agentConnections,
   comments,
   itemLabels,
+  itemLinks,
   itemRelations,
   items,
   labels,
@@ -133,6 +134,14 @@ export type RelationView = {
   };
 };
 
+export type LinkView = {
+  url: string;
+  title: string | null;
+  addedBy: string;
+  addedByKind: ActorKind;
+  addedAt: Date;
+};
+
 export type WorkRecordView = WorkChip & {
   id: string;
   prTitle: string | null;
@@ -150,6 +159,7 @@ export type ItemDetail = ItemSummary & {
   parent: { key: string; title: string; status: ItemStatus } | null;
   children: ItemSummary[];
   relations: RelationView[];
+  links: LinkView[];
   blockedBy: { key: string; title: string; status: ItemStatus }[];
   questions: QuestionView[];
   workRecords: WorkRecordView[];
@@ -463,6 +473,11 @@ function textMatch(query: string) {
       and ${comments.deletedAt} is null and ${comments.search} @@ ${tsquery})`,
     sql`exists (select 1 from ${questions} where ${questions.itemId} = ${items.id}
       and ${questions.search} @@ ${tsquery})`,
+    // External links: by words in the URL or title, or any part of the URL
+    // ("TASK-260", or the whole Linear URL).
+    sql`exists (select 1 from ${itemLinks} where ${itemLinks.itemId} = ${items.id}
+      and (${itemLinks.search} @@ websearch_to_tsquery('simple', ${query})
+        or ${itemLinks.url} ilike ${like} or ${itemLinks.title} ilike ${like}))`,
   ];
   let exactKey: SQL = sql`false`;
   if (isItemKey(query)) {
@@ -788,6 +803,18 @@ export async function getItemDetail(
     },
   }));
 
+  const links: LinkView[] = await tx
+    .select({
+      url: itemLinks.url,
+      title: itemLinks.title,
+      addedBy: itemLinks.addedByName,
+      addedByKind: itemLinks.addedByKind,
+      addedAt: itemLinks.createdAt,
+    })
+    .from(itemLinks)
+    .where(eq(itemLinks.itemId, row.id))
+    .orderBy(asc(itemLinks.createdAt), asc(itemLinks.url));
+
   let parent: ItemDetail["parent"] = null;
   if (row.parentId) {
     const [parentRow] = await tx
@@ -920,6 +947,7 @@ export async function getItemDetail(
     parent,
     children: await summarize(tx, childRows),
     relations,
+    links,
     blockedBy,
     questions: questionRows.map((question) => ({
       number: question.number,
