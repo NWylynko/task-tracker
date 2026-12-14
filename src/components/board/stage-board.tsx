@@ -13,7 +13,13 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { ArrowRightLeftIcon, CheckIcon } from "lucide-react";
-import { startTransition, useOptimistic, useRef, useState } from "react";
+import {
+  startTransition,
+  useEffect,
+  useOptimistic,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { moveItemAction } from "@/app/(app)/actions";
 import { ItemRow } from "@/components/board/item-row";
@@ -112,6 +118,17 @@ export function StageBoard({
       activationConstraint: { delay: 250, tolerance: 8 },
     }),
   );
+
+  // Leaving the page mid-drag mustn't leave live refreshes paused.
+  useEffect(() => {
+    const drag = dragging;
+    return () => {
+      if (drag.current) {
+        drag.current = false;
+        actionFinished();
+      }
+    };
+  }, []);
 
   function move(item: BoardItem, to: ItemStatus) {
     if (to === item.status) return;
