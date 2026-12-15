@@ -205,6 +205,9 @@ export async function createTrackerServer(connection: Connection) {
   return server;
 }
 
+/** Request body limit for /mcp's JSON-RPC (not uploads, which stream). */
+export const MCP_MAX_REQUEST_BYTES = 8 * 1024 * 1024;
+
 const globalForMcp = globalThis as unknown as {
   __trackerMcp?: ReturnType<typeof createMcpHandler>;
 };
@@ -213,6 +216,9 @@ export function mcpHandler() {
   globalForMcp.__trackerMcp ??= createMcpHandler(
     ({ authInfo }) => createTrackerServer(connectionFromAuth(authInfo)),
     {
+      // attach_file carries up to 5 MB as base64 (~6.7 MB of JSON); the
+      // SDK's default is 4 MiB.
+      maxRequestBodySize: MCP_MAX_REQUEST_BYTES,
       onerror: (error) => {
         logger.warn({ err: error }, "MCP request error");
       },

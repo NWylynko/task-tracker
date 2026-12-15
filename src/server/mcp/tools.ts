@@ -4,6 +4,12 @@ import { z } from "zod";
 import { LABEL_COLORS } from "@/lib/enums";
 import { db } from "@/server/db/client";
 import type { AgentActor } from "@/server/domain/actor";
+import { mcpResourceUrl } from "@/server/auth/agents/auth";
+import {
+  createUpload,
+  createUploadInput,
+} from "@/server/domain/attachment-uploads";
+import { createAttachment } from "@/server/domain/attachments";
 import { addComment, postProgress } from "@/server/domain/comments";
 import { DomainError } from "@/server/domain/errors";
 import {
@@ -65,7 +71,12 @@ import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { getStack, getStackInput, recordWork } from "@/server/domain/work";
 import { logger } from "@/server/logger";
 import { readGuide, SKILL_VERSION } from "./guide";
+import { UPLOAD_PARAM } from "./upload";
 import {
+  attachmentOut,
+  toAttachmentOut,
+  toUploadOut,
+  uploadOut,
   itemDetailOut,
   itemList,
   itemMarkdown,
@@ -85,6 +96,38 @@ import {
   toStackOut,
   toTimelineOut,
 } from "./views";
+
+/** Decoded size attach_file accepts; larger files use create_upload. */
+export const ATTACH_FILE_MAX_BYTES = 5 * 1024 * 1024;
+
+const EMBED_NOTE =
+  " To show a screenshot or recording, attach it first (attach_file or create_upload) and paste the `markdown` it returns into the body.";
+
+/**
+ * Decodes attach_file's base64 (standard or URL-safe, padding optional, a
+ * `data:` URL prefix and whitespace tolerated), refusing anything larger
+ * than ATTACH_FILE_MAX_BYTES before decoding it.
+ */
+export function decodeAttachData(raw: string): Uint8Array {
+  const data = raw.replace(/^data:[^,]*;base64,/, "").replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(data)) {
+    throw new DomainError("invalid", "`data` is not valid base64.", {
+      hint: "Send the file's bytes base64-encoded, without line prefixes.",
+    });
+  }
+  const unpadded = data.replace(/=+$/, "").length;
+  const bytes = Math.floor((unpadded * 3) / 4);
+  if (bytes > ATTACH_FILE_MAX_BYTES) {
+    throw new DomainError(
+      "invalid",
+      `attach_file takes files up to 5 MB; this one is ${(bytes / 1024 / 1024).toFixed(1)} MB.`,
+      {
+        hint: "Use create_upload for larger files, then PUT the bytes to the URL it returns.",
+      },
+    );
+  }
+  return new Uint8Array(Buffer.from(data, "base64"));
+}
 
 /** The approved connection a request came through. */
 export type Connection = { id: string; name: string };
@@ -116,6 +159,8 @@ export const TOOL_NAMES = [
   "get_stack",
   "post_progress",
   "add_comment",
+  "attach_file",
+  "create_upload",
   "manage_project",
   "manage_labels",
 ] as const;
@@ -957,7 +1002,8 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Post progress",
       description:
-        "A short progress update (1–3 lines: what changed, what's next), attached to a recorded branch or PR when there is one. Post when you start, when the plan is settled, on each push or CI result, when the PR opens, after addressing review, and at least every 30 minutes of active work. Any agent may post, under its own name (e.g. a manager reporting a merge).",
+        "A short progress update (1–3 lines: what changed, what's next), attached to a recorded branch or PR when there is one. Post when you start, when the plan is settled, on each push or CI result, when the PR opens, after addressing review, and at least every 30 minutes of active work. Any agent may post, under its own name (e.g. a manager reporting a merge)." +
+        EMBED_NOTE,
       input: withAgent(postProgressInput),
       output: z.object({
         id: z.string(),
@@ -980,7 +1026,8 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Comment",
       description:
-        "A discussion comment for people to read and reply to: design notes, trade-offs, findings. Use post_progress for status updates instead.",
+        "A discussion comment for people to read and reply to: design notes, trade-offs, findings. Use post_progress for status updates instead." +
+        EMBED_NOTE,
       input: withAgent(addCommentInput),
       output: z.object({ id: z.string(), key: z.string() }),
       annotations: WRITE,
@@ -990,6 +1037,87 @@ export function registerTools(server: McpServer, connection: Connection) {
       return {
         text: `Commented on ${result.key}.`,
         data: { id: result.id, key: result.key },
+      };
+    },
+  );
+
+  /* -------------------------------------------------------- attachments */
+
+  tool(
+    "attach_file",
+    {
+      title: "Attach a file",
+      description:
+        "Attach a screenshot or short recording (PNG, JPEG, GIF, WebP, MP4 or WebM, up to 5 MB) to a ticket or one of its discussion comments, as base64. Returns the markdown to embed in a comment, progress update or description. For anything over 5 MB use create_upload.",
+      input: z.object({
+        key: itemKeySchema,
+        commentId: z
+          .uuid()
+          .optional()
+          .describe("A discussion comment on the same item to attach to"),
+        filename: z.string().trim().min(1).max(1_000),
+        contentType: z
+          .string()
+          .max(200)
+          .optional()
+          .describe(
+            "image/png, image/jpeg, image/gif, image/webp, video/mp4 or video/webm. Checked against the file's bytes; omit to use what the bytes say.",
+          ),
+        data: z
+          .string()
+          .describe("The file, base64-encoded (max 5 MB decoded)"),
+        agent: agentField,
+      }),
+      output: attachmentOut,
+      annotations: WRITE,
+    },
+    async ({ agent, data, ...input }) => {
+      const body = decodeAttachData(data);
+      const attachment = await createAttachment(actorFor(agent), {
+        ...input,
+        size: body.length,
+        body,
+      });
+      const out = toAttachmentOut(attachment);
+      return {
+        text: `Attached ${out.filename} to ${out.key}. Embed it with:\n\n${out.markdown}`,
+        data: out,
+      };
+    },
+  );
+
+  tool(
+    "create_upload",
+    {
+      title: "Create an upload URL",
+      description:
+        "For files over 5 MB (recordings, up to the server's video limit): returns a single-use upload URL, valid for 10 minutes, for one file of the declared exact size and type, attached to a ticket (or a discussion comment). PUT the raw bytes to `url` with the `X-Upload-Token` header (preferred; `urlWithToken` is a fallback) and Content-Type set; the response is JSON with the attachment and the markdown to embed.",
+      input: withAgent(createUploadInput),
+      output: uploadOut,
+      annotations: WRITE,
+    },
+    async ({ agent, ...input }) => {
+      const grant = await createUpload(actorFor(agent), input);
+      const out = toUploadOut(
+        grant,
+        mcpResourceUrl(),
+        "X-Upload-Token",
+        UPLOAD_PARAM,
+      );
+      return {
+        text: [
+          `Upload URL for ${out.filename} on ${out.key}, valid until ${grant.expiresAt.toISOString()} and for one PUT of exactly ${String(out.size)} bytes:`,
+          "",
+          "```sh",
+          `curl --fail-with-body -X PUT ${out.url} \\`,
+          `  -H 'X-Upload-Token: ${grant.token}' \\`,
+          `  -H 'Content-Type: ${out.contentType}' \\`,
+          `  --data-binary @${shellQuoteFilename(out.filename)}`,
+          "```",
+          "",
+          "If you can't set headers, PUT to `urlWithToken` instead. The response has the `markdown` to embed.",
+        ].join("\n"),
+        data: out,
       };
     },
   );
@@ -1094,4 +1222,11 @@ export function registerTools(server: McpServer, connection: Connection) {
       };
     },
   );
+}
+
+/** The filename as a curl argument in the example command. */
+function shellQuoteFilename(name: string): string {
+  return /^[A-Za-z0-9._-]+$/.test(name)
+    ? name
+    : `'${name.replace(/'/g, "'\\''")}'`;
 }

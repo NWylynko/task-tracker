@@ -47,5 +47,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt).*)"],
+  // `/mcp` (exactly) is public anyway (isPublicPath) and checks its own
+  // tokens. It is left out so Next.js doesn't buffer its request bodies:
+  // proxy truncates bodies over proxyClientMaxBodySize (10 MB), which would
+  // cut off upload PUTs (TT-13). Everything under /mcp/ still runs proxy.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt|mcp$).*)"],
 };

@@ -71,7 +71,7 @@ export function attachmentLimits(): Record<AttachmentKind, number> {
   };
 }
 
-function formatSize(bytes: number) {
+export function formatSize(bytes: number) {
   if (bytes < MEGABYTE) return `${String(Math.round(bytes / 1024))} KB`;
   return `${String(Math.round((bytes / MEGABYTE) * 10) / 10)} MB`;
 }
@@ -82,9 +82,9 @@ const ALIASES: Record<string, AttachmentContentType> = {
 };
 
 /** Declared types we ignore in favour of the sniffed one. */
-const UNSPECIFIC = new Set(["", "application/octet-stream"]);
+export const UNSPECIFIC = new Set(["", "application/octet-stream"]);
 
-function normaliseDeclared(raw: string | undefined): string {
+export function normaliseDeclared(raw: string | undefined): string {
   const base = (raw ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   return ALIASES[base] ?? base;
 }
@@ -135,7 +135,7 @@ export type CreateAttachmentInput = z.input<typeof createAttachmentInput> & {
   body: ReadableStream<Uint8Array> | Uint8Array;
 };
 
-function requireStore(): ObjectStore {
+export function requireStore(): ObjectStore {
   const store = objectStore();
   if (!store) {
     throw new DomainError(
@@ -149,7 +149,11 @@ function requireStore(): ObjectStore {
   return store;
 }
 
-async function loadComment(tx: Executor, itemId: string, commentId: string) {
+export async function loadComment(
+  tx: Executor,
+  itemId: string,
+  commentId: string,
+) {
   const [comment] = await tx
     .select({
       id: comments.id,
@@ -170,7 +174,7 @@ async function loadComment(tx: Executor, itemId: string, commentId: string) {
   }
 }
 
-function tooLarge(kind: AttachmentKind, limit: number): DomainError {
+export function tooLarge(kind: AttachmentKind, limit: number): DomainError {
   return new DomainError(
     "invalid",
     `That ${kind} is larger than the ${formatSize(limit)} limit for ${kind}s.`,
@@ -295,7 +299,7 @@ export async function createAttachment(
   }
 }
 
-function unsupported(): DomainError {
+export function unsupported(): DomainError {
   return new DomainError(
     "invalid",
     "Only PNG, JPEG, GIF and WebP images and MP4 and WebM videos can be attached.",

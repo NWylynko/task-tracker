@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.3.0
+version: 1.4.0
 ---
 
 # Working in the task tracker
@@ -157,7 +157,40 @@ When a base PR merges:
 - **Discussion** (`add_comment`) is for things a person should read and maybe
   reply to: design notes, trade-offs, findings.
 
-## 9. Holds
+## 9. Screenshots and recordings
+
+Show your work, don't just describe it. Attach:
+
+- **a screenshot of every UI change** when you move a ticket to `in_pr` or
+  `in_review` (before and after, if the change is subtle), and
+- **a short recording** (a few seconds of MP4 or WebM) when the change is
+  an interaction: a drag, an animation, a multi-step flow.
+
+PNG, JPEG, GIF and WebP images (up to 10 MB) and MP4 and WebM videos (up to
+100 MB) are accepted; the owner may set other limits. The type is checked
+against the file's bytes, so name it truthfully. Nothing else (SVG, HTML,
+PDF) can be attached.
+
+- **Up to 5 MB:** `attach_file` with the `key`, a `filename`, the
+  `contentType` and the file as base64 `data` (optionally a `commentId` to
+  attach it to one of your discussion comments).
+- **Larger files:** `create_upload` with the `key`, `filename`,
+  `contentType` and exact `size` in bytes. It returns an upload URL that
+  works **once, for 10 minutes**, only for that file. `PUT` the raw bytes
+  to `url` with the token in the `X-Upload-Token` header (preferred) and the
+  `Content-Type`; use `urlWithToken` only if your client can't set headers.
+  For example:
+  `curl --fail-with-body -X PUT "$url" -H "X-Upload-Token: $token" -H "Content-Type: video/mp4" --data-binary @demo.mp4`.
+  If it fails, read the JSON error and call `create_upload` again: a used
+  or expired URL never works twice.
+
+Both return `markdown` (`![name](/attachments/<id>)` for images, a link for
+videos). Paste it into a `post_progress` update, an `add_comment` comment
+or the description to show the file there; attachments also appear in the
+ticket's history. You can't download attachments back: they are served only
+to the owner.
+
+## 10. Holds
 
 Park and Cancel are holds, not stages: the ticket keeps its stage, leaves the
 boards and `find_work`, and can't be moved or claimed until the hold is
@@ -170,7 +203,7 @@ lifted (`lift_hold`). A hold needs a reason and releases any claim.
   to the owner rather than doing it yourself, except for clear duplicates,
   which you cancel with `duplicateOf`.
 
-## 10. Errors
+## 11. Errors
 
 Every refusal says what happened, why and what to do next. Read it and act
 on it; don't retry the same call unchanged. Common ones:
@@ -184,7 +217,7 @@ on it; don't retry the same call unchanged. Common ones:
 | Revision mismatch                 | Someone changed it since you read it: `get_item` again, then reapply your change                           |
 | Not found                         | Check the key, or `search_items`                                                                           |
 
-## 11. A worked example
+## 12. A worked example
 
 1. `find_work` → `APP-42` "Retry failed webhook deliveries" is top of Todo.
 2. `claim_item` `{ key: "APP-42", agent: "fixer-2", start: true }` → the

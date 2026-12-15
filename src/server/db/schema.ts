@@ -454,6 +454,39 @@ export const attachments = pgTable(
   ],
 );
 
+/**
+ * A pending upload URL from the create_upload MCP tool (TT-13). Only the
+ * token's SHA-256 is stored. It is bound to the connection that asked for
+ * it, the item (and comment), and the declared size and type; it expires
+ * and is consumed atomically by the first PUT that presents it.
+ */
+export const attachmentUploads = pgTable(
+  "attachment_uploads",
+  {
+    id: id(),
+    tokenHash: text().notNull(),
+    connectionId: uuid()
+      .notNull()
+      .references(() => agentConnections.id, { onDelete: "cascade" }),
+    agentName: text().notNull(),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    commentId: uuid().references(() => comments.id, { onDelete: "cascade" }),
+    filename: text().notNull(),
+    contentType: text().notNull(),
+    size: integer().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    usedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex().on(t.tokenHash),
+    index().on(t.expiresAt),
+    check("attachment_uploads_size_positive", sql`${t.size} > 0`),
+  ],
+);
+
 /* --------------------------------------------------------------- activity */
 
 export const activity = pgTable(
