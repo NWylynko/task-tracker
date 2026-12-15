@@ -599,7 +599,17 @@ export function itemMarkdown(
             : r.kind === "blocks"
               ? "blocked by"
               : "duplicated by";
-      out.push(`- ${verb} ${r.item.key} ${r.item.title} (${r.item.status})`);
+      const note =
+        r.kind === "blocks" &&
+        r.direction === "incoming" &&
+        r.done &&
+        r.item.status !== "live" &&
+        r.item.holdKind !== "canceled"
+          ? ": merged, not yet live (doesn't block)"
+          : "";
+      out.push(
+        `- ${verb} ${r.item.key} ${r.item.title} (${r.item.status})${note}`,
+      );
     }
     if (item.blockedBy.length > 0) {
       out.push(

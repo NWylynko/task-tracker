@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.4.0
+version: 1.5.0
 ---
 
 # Working in the task tracker
@@ -117,6 +117,13 @@ records that you relayed it.
 To find work, use `find_work`: tickets in `todo` that are unclaimed, not held,
 without open questions and not blocked by unfinished `blocks` relations,
 sorted by priority then age.
+
+A blocker stops blocking once it is done: `live`, canceled, **or merged**,
+meaning it is in `in_review` or later and every work record on it is
+`merged` (at least one). So when a blocker's PR merges, the tickets it
+blocks can start from the default branch without waiting for a deploy. An
+open or closed-without-merge record keeps it blocking. `get_item`'s
+`blockedBy` uses the same rule.
 
 ## 6. Work records
 
@@ -260,3 +267,11 @@ on it; don't retry the same call unchanged. Common ones:
    `version` → `record_work` `state: "merged"`, `move_item` to
    `live` (this releases the claim). If anything was stacked on it,
    `get_stack` and rebase it (section 7).
+
+## 13. Recent changes
+
+- **1.5.0**: a merged blocker no longer blocks. Once it is in `in_review`
+  or later with every work record `merged`, the tickets it blocks show up in
+  `find_work` without waiting for `live` (section 5).
+- **1.4.0**: attach screenshots and recordings to tickets over MCP
+  (section 9).

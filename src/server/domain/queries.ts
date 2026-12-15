@@ -4,6 +4,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   gte,
   inArray,
   isNotNull,
@@ -11,12 +12,13 @@ import {
   lt,
   max,
   ne,
+  not,
   notExists,
   or,
   sql,
   type SQL,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Executor } from "@/server/db/client";
 import {
   activity,
@@ -48,6 +50,42 @@ import { formatKey, isItemKey, parseItemKey } from "./keys";
 import { parseInput } from "./mutation";
 import { allowedMoves, STAGES, type AllowedMove } from "./pipeline";
 import { workRef } from "./work";
+
+/* ---------------------------------------------------------- blocker rule */
+
+/** Stages from In Review on: the blocker's code is merged or shipping. */
+const REVIEW_OR_LATER = STAGES.slice(
+  STAGES.findIndex((stage) => stage.status === "in_review"),
+).map((stage) => stage.status);
+
+/**
+ * TT-14: when a `blocks` relation stops blocking. The blocker is done when it
+ * is Live, or in In Review or later with every work record merged (at least
+ * one): dependent work can start from main without waiting for a deploy.
+ * Canceled blockers never block. find_work and blockedBy (get_item and the
+ * item page) both use this, so they always agree. Never null.
+ */
+function blockerDone(
+  tx: Executor,
+  blocker: { id: AnyPgColumn; status: AnyPgColumn; holdKind: AnyPgColumn },
+): SQL {
+  const record = alias(workRecords, "blocker_work");
+  const records = (where: SQL | undefined) =>
+    tx
+      .select({ one: sql`1` })
+      .from(record)
+      .where(and(eq(record.itemId, blocker.id), where));
+  // coalesce: holdKind is nullable, and NOT (NULL) would silently unblock.
+  return sql`coalesce(${or(
+    eq(blocker.status, "live"),
+    eq(blocker.holdKind, "canceled"),
+    and(
+      inArray(blocker.status, REVIEW_OR_LATER),
+      exists(records(eq(record.state, "merged"))),
+      notExists(records(ne(record.state, "merged"))),
+    ),
+  )}, false)`;
+}
 
 /* ------------------------------------------------------------------ types */
 
@@ -132,6 +170,12 @@ export type RelationView = {
     status: ItemStatus;
     holdKind: HoldKind | null;
   };
+  /**
+   * The other item counts as done for `blocks` (see blockerDone): Live,
+   * canceled, or merged and in In Review or later. On an incoming `blocks`
+   * relation, false means it still blocks this item.
+   */
+  done: boolean;
 };
 
 export type LinkView = {
@@ -778,6 +822,7 @@ export async function getItemDetail(
       otherTitle: other.title,
       otherStatus: other.status,
       otherHold: other.holdKind,
+      otherDone: sql<boolean>`${blockerDone(tx, other)}`,
     })
     .from(itemRelations)
     .innerJoin(
@@ -801,6 +846,7 @@ export async function getItemDetail(
       status: relation.otherStatus,
       holdKind: relation.otherHold,
     },
+    done: relation.otherDone,
   }));
 
   const links: LinkView[] = await tx
@@ -924,18 +970,17 @@ export async function getItemDetail(
     };
   });
 
-  const blockedBy = relations
+  const blockedBy = relationRows
     .filter(
       (relation) =>
         relation.kind === "blocks" &&
-        relation.direction === "incoming" &&
-        relation.item.status !== "live" &&
-        relation.item.holdKind !== "canceled",
+        relation.fromItemId !== row.id &&
+        !relation.otherDone,
     )
     .map((relation) => ({
-      key: relation.item.key,
-      title: relation.item.title,
-      status: relation.item.status,
+      key: formatKey(relation.otherProjectKey, relation.otherNumber),
+      title: relation.otherTitle,
+      status: relation.otherStatus,
     }));
 
   return {
@@ -1111,8 +1156,8 @@ export async function getTimeline(
 
 /**
  * Tickets an agent can pick up now: Todo, unclaimed, not held, no open
- * questions, and not blocked by an unfinished item. Highest priority first,
- * then the longest waiting.
+ * questions, and not blocked by an unfinished item (see blockerDone).
+ * Highest priority first, then the longest waiting.
  */
 export async function findWork(
   tx: Executor,
@@ -1153,8 +1198,7 @@ export async function findWork(
               and(
                 eq(itemRelations.toItemId, items.id),
                 eq(itemRelations.kind, "blocks"),
-                ne(blocker.status, "live"),
-                or(isNull(blocker.holdKind), ne(blocker.holdKind, "canceled")),
+                not(blockerDone(tx, blocker)),
               ),
             ),
         ),
