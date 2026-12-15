@@ -372,7 +372,9 @@ docker compose up -d                 # Postgres 18 on :5432, S3 (versitygw) on :
 cp .env.example .env.local           # AUTH_DEV_BYPASS=true skips Cloudflare Access
 pnpm install
 pnpm db:migrate
-pnpm storage:init                    # creates the attachments bucket
+pnpm storage:init                    # optional: attachments. First uncomment the S3_* lines in
+                                     # .env.local and use the dev keys from docker-compose.yml;
+                                     # this creates the bucket
 pnpm db:seed                         # optional: a demo project to click around in
 pnpm dev                             # http://localhost:3000
 ```
