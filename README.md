@@ -300,7 +300,7 @@ The bucket Job deletes itself an hour after it finishes; a later
 in Postgres and the files in the bucket, and each is useless without the
 other. If your storage supports CSI VolumeSnapshots, snapshot the
 `task-tracker-storage` PVC. Otherwise copy the objects out over the S3 API
-with [rclone](https://rclone.org), which also keeps their metadata:
+with [rclone](https://rclone.org):
 
 ```sh
 kubectl -n tracker port-forward service/task-tracker-storage 7070:7070 &
