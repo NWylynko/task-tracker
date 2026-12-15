@@ -455,16 +455,20 @@ export const attachments = pgTable(
 );
 
 /**
- * A pending upload URL from the create_upload MCP tool (TT-13). Only the
- * token's SHA-256 is stored. It is bound to the connection that asked for
- * it, the item (and comment), and the declared size and type; it expires
- * and is consumed atomically by the first PUT that presents it.
+ * An agent's chunked upload from the create_upload MCP tool (TT-13). Only
+ * the token's SHA-256 is stored. It is bound to the connection that asked
+ * for it, the item (and comment), the declared size and type, and the
+ * in-memory upload session (src/server/storage/upload-sessions.ts) its
+ * chunks feed. It expires, and dies (`used_at`) when the session completes,
+ * fails or times out.
  */
 export const attachmentUploads = pgTable(
   "attachment_uploads",
   {
     id: id(),
     tokenHash: text().notNull(),
+    /** The upload session in this process's memory. */
+    sessionId: text().notNull(),
     connectionId: uuid()
       .notNull()
       .references(() => agentConnections.id, { onDelete: "cascade" }),

@@ -242,13 +242,16 @@ export const attachmentOut = z.object({
 
 export const uploadOut = z.object({
   method: z.literal("PUT"),
-  url: z.string().describe("The upload URL, without the token"),
-  header: z.object({ name: z.string(), value: z.string() }),
+  url: z.string().describe("Where to PUT each chunk, with ?offset="),
+  header: z
+    .object({ name: z.string(), value: z.string() })
+    .describe("The upload token, as a header on every chunk"),
   urlWithToken: z
     .string()
     .describe("Fallback for clients that can't set headers"),
+  chunkSize: z.number().describe("Largest chunk, in bytes"),
   contentType: z.enum(ATTACHMENT_CONTENT_TYPES),
-  size: z.number().describe("Send exactly this many bytes"),
+  size: z.number().describe("Send exactly this many bytes in total"),
   expiresAt: iso,
   key: z.string(),
   commentId: z.string().nullable(),
@@ -714,6 +717,7 @@ export function toUploadOut(
     url: endpoint,
     header: { name: header, value: grant.token },
     urlWithToken: withToken.toString(),
+    chunkSize: grant.chunkSize,
     contentType: grant.contentType,
     size: grant.size,
     expiresAt: grant.expiresAt,

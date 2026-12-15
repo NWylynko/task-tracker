@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -7,12 +8,8 @@ import {
   type AttachmentContentType,
 } from "@/lib/attachment-types";
 import { db } from "@/server/db/client";
-import {
-  agentConnections,
-  attachmentUploads,
-  items,
-  projects,
-} from "@/server/db/schema";
+import { agentConnections, attachmentUploads } from "@/server/db/schema";
+import { cancelUpload, startUpload } from "@/server/storage/upload-sessions";
 import type { AgentActor } from "./actor";
 import {
   attachmentLimits,
@@ -28,14 +25,15 @@ import { findItemId } from "./item-store";
 import { parseInput } from "./mutation";
 
 /**
- * Upload URLs for files too large for attach_file (TT-13). create_upload
- * returns a random token; PUT /mcp with it (src/server/mcp/upload.ts)
- * streams the bytes into createAttachment. Tokens:
+ * Agents' uploads for files too large for attach_file (TT-13). create_upload
+ * opens an upload session (src/server/storage/upload-sessions.ts, shared
+ * with the web app) and returns a random token for it; the agent then PUTs
+ * the file to /mcp in chunks (src/server/mcp/upload.ts). Tokens:
  * - are 256 random bits, and only their SHA-256 is stored;
- * - are bound to the connection that asked, the item (and comment), and
- *   the declared filename, size and type;
- * - expire after UPLOAD_TTL_MS and are consumed atomically by the first
- *   PUT that gets past the checks, whether or not the upload then succeeds.
+ * - are bound to the connection that asked, the item (and comment), the
+ *   declared filename, size and type, and that one session;
+ * - work for that session's chunks only, and die (`used_at`) when it
+ *   completes or fails, after UPLOAD_TTL_MS, or when the session times out.
  */
 
 export const UPLOAD_TTL_MS = 10 * 60 * 1000;
@@ -65,6 +63,7 @@ export const createUploadInput = z.object({
 
 export type UploadGrant = {
   token: string;
+  chunkSize: number;
   expiresAt: Date;
   key: string;
   commentId: string | null;
@@ -73,7 +72,7 @@ export type UploadGrant = {
   size: number;
 };
 
-/** Issues an upload token for the actor's connection. */
+/** Opens an upload session for the actor's connection and issues its token. */
 export async function createUpload(
   actor: AgentActor,
   raw: z.input<typeof createUploadInput>,
@@ -95,27 +94,56 @@ export async function createUpload(
   const item = await findItemId(db(), input.key);
   if (input.commentId) await loadComment(db(), item.id, input.commentId);
 
-  const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS);
-  // Housekeeping: forget tokens that are long dead.
-  await db()
-    .delete(attachmentUploads)
-    .where(lt(attachmentUploads.expiresAt, sql`now() - interval '1 day'`));
-  await db()
-    .insert(attachmentUploads)
-    .values({
-      tokenHash: hashUploadToken(token),
-      connectionId: actor.connectionId,
-      agentName: actor.name,
-      itemId: item.id,
-      commentId: input.commentId ?? null,
+  let session: Awaited<ReturnType<typeof startUpload>>;
+  try {
+    session = await startUpload(actor, {
+      key: item.key,
       filename: input.filename,
       contentType,
       size: input.size,
-      expiresAt,
+      ...(input.commentId ? { commentId: input.commentId } : {}),
     });
+  } catch (error) {
+    if (error instanceof DomainError && error.code === "conflict") {
+      throw new DomainError(
+        "conflict",
+        "Too many uploads are running on the server right now.",
+        {
+          hint: "Wait a minute for one to finish, then call create_upload again.",
+        },
+      );
+    }
+    throw error;
+  }
+
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS);
+  try {
+    // Housekeeping: forget tokens that are long dead.
+    await db()
+      .delete(attachmentUploads)
+      .where(lt(attachmentUploads.expiresAt, sql`now() - interval '1 day'`));
+    await db()
+      .insert(attachmentUploads)
+      .values({
+        tokenHash: hashUploadToken(token),
+        sessionId: session.uploadId,
+        connectionId: actor.connectionId,
+        agentName: actor.name,
+        itemId: item.id,
+        commentId: input.commentId ?? null,
+        filename: input.filename,
+        contentType,
+        size: input.size,
+        expiresAt,
+      });
+  } catch (error) {
+    cancelUpload(session.uploadId);
+    throw error;
+  }
   return {
     token,
+    chunkSize: session.chunkSize,
     expiresAt,
     key: item.key,
     commentId: input.commentId ?? null,
@@ -125,30 +153,20 @@ export async function createUpload(
   };
 }
 
-/** A usable upload, as the PUT handler needs it. */
+/** A live upload, as the PUT handler needs it. */
 export type PendingUpload = {
   id: string;
+  sessionId: string;
   connectionId: string;
-  connectionName: string;
-  agentName: string;
-  key: string;
-  commentId: string | null;
-  filename: string;
   contentType: AttachmentContentType;
   size: number;
 };
 
-function live() {
-  return and(
-    isNull(attachmentUploads.usedAt),
-    gt(attachmentUploads.expiresAt, sql`now()`),
-  );
-}
-
 /**
- * The upload a token grants, if it is well formed, known, unused, unexpired
- * and its connection is still approved. Null otherwise, without saying
- * which (callers answer every case the same way).
+ * The upload a token grants, if it is well formed, known, unused and
+ * unexpired, and its connection is still approved. Null otherwise, without
+ * saying which (callers answer every case the same way). A token whose
+ * connection was revoked is ended on the way.
  */
 export async function findPendingUpload(
   token: string,
@@ -157,13 +175,9 @@ export async function findPendingUpload(
   const [row] = await db()
     .select({
       id: attachmentUploads.id,
+      sessionId: attachmentUploads.sessionId,
       connectionId: attachmentUploads.connectionId,
-      connectionName: agentConnections.name,
-      agentName: attachmentUploads.agentName,
-      projectKey: projects.key,
-      number: items.number,
-      commentId: attachmentUploads.commentId,
-      filename: attachmentUploads.filename,
+      revokedAt: agentConnections.revokedAt,
       contentType: attachmentUploads.contentType,
       size: attachmentUploads.size,
     })
@@ -172,38 +186,45 @@ export async function findPendingUpload(
       agentConnections,
       eq(agentConnections.id, attachmentUploads.connectionId),
     )
-    .innerJoin(items, eq(items.id, attachmentUploads.itemId))
-    .innerJoin(projects, eq(projects.id, items.projectId))
     .where(
       and(
         eq(attachmentUploads.tokenHash, hashUploadToken(token)),
-        live(),
-        isNull(agentConnections.revokedAt),
+        isNull(attachmentUploads.usedAt),
+        gt(attachmentUploads.expiresAt, sql`now()`),
       ),
     );
-  if (!row || !isAttachmentContentType(row.contentType)) return null;
+  if (!row) return null;
+  if (row.revokedAt || !isAttachmentContentType(row.contentType)) {
+    await endUpload(row);
+    return null;
+  }
   return {
     id: row.id,
+    sessionId: row.sessionId,
     connectionId: row.connectionId,
-    connectionName: row.connectionName,
-    agentName: row.agentName,
-    key: `${row.projectKey}-${String(row.number)}`,
-    commentId: row.commentId,
-    filename: row.filename,
     contentType: row.contentType,
     size: row.size,
   };
 }
 
 /**
- * Marks an upload used. True for exactly one caller: the update only
- * matches while the row is still unused and unexpired.
+ * Kills a token and abandons its session (if still open). True for the
+ * one caller that ended it.
  */
-export async function consumeUpload(id: string): Promise<boolean> {
+export async function endUpload(upload: {
+  id: string;
+  sessionId: string;
+}): Promise<boolean> {
+  cancelUpload(upload.sessionId);
   const rows = await db()
     .update(attachmentUploads)
     .set({ usedAt: sql`now()` })
-    .where(and(eq(attachmentUploads.id, id), live()))
+    .where(
+      and(
+        eq(attachmentUploads.id, upload.id),
+        isNull(attachmentUploads.usedAt),
+      ),
+    )
     .returning({ id: attachmentUploads.id });
   return rows.length === 1;
 }

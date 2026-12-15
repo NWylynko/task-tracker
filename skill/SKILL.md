@@ -171,18 +171,41 @@ PNG, JPEG, GIF and WebP images (up to 10 MB) and MP4 and WebM videos (up to
 against the file's bytes, so name it truthfully. Nothing else (SVG, HTML,
 PDF) can be attached.
 
-- **Up to 5 MB:** `attach_file` with the `key`, a `filename`, the
-  `contentType` and the file as base64 `data` (optionally a `commentId` to
-  attach it to one of your discussion comments).
-- **Larger files:** `create_upload` with the `key`, `filename`,
-  `contentType` and exact `size` in bytes. It returns an upload URL that
-  works **once, for 10 minutes**, only for that file. `PUT` the raw bytes
-  to `url` with the token in the `X-Upload-Token` header (preferred) and the
-  `Content-Type`; use `urlWithToken` only if your client can't set headers.
-  For example:
-  `curl --fail-with-body -X PUT "$url" -H "X-Upload-Token: $token" -H "Content-Type: video/mp4" --data-binary @demo.mp4`.
-  If it fails, read the JSON error and call `create_upload` again: a used
-  or expired URL never works twice.
+- **Up to about 2.9 MB** (most screenshots): `attach_file` with the `key`,
+  a `filename`, the `contentType` and the file as base64 `data` (optionally
+  a `commentId` to attach it to one of your discussion comments). Anything
+  larger is refused with a pointer to `create_upload`.
+- **Larger files** (recordings): `create_upload` with the `key`,
+  `filename`, `contentType` and exact `size` in bytes. It opens an upload
+  and returns a token that works **for that one file, for 10 minutes**. Send
+  the file **in order, in chunks** of at most `chunkSize` bytes (4 MB): `PUT`
+  each to `url` with `?offset=` (where the chunk starts), the token in the
+  `X-Upload-Token` header (preferred; `urlWithToken` carries it in the query
+  string for clients that can't set headers) and `X-Chunk-Length`. Don't
+  pause more than a minute between chunks. Each chunk answers
+  `{"done": false, "nextOffset": …}`; the last answers `{"done": true, …}`
+  with the attachment and its `markdown`. The `create_upload` result
+  includes this loop, filled in:
+
+  ```sh
+  FILE='demo.mp4' URL='https://tracker.example.com/mcp' TOKEN='…' CHUNK=4194304
+  SIZE=$(wc -c < "$FILE"); OFFSET=0; PART=$(mktemp)
+  while [ "$OFFSET" -lt "$SIZE" ]; do
+    dd if="$FILE" of="$PART" bs="$CHUNK" skip=$((OFFSET / CHUNK)) count=1 2>/dev/null
+    LEN=$(wc -c < "$PART")
+    curl --fail-with-body -sS -X PUT "$URL?offset=$OFFSET" \
+      -H "X-Upload-Token: $TOKEN" -H "X-Chunk-Length: $LEN" \
+      -H "Content-Type: application/octet-stream" --data-binary @"$PART" || break
+    echo; OFFSET=$((OFFSET + LEN))
+  done
+  rm -f "$PART"
+  ```
+
+  If a chunk fails, read the JSON error. Most failures end the upload: call
+  `create_upload` again and start from the beginning. A finished, failed or
+  expired token never works again. Only a few uploads can run on the server
+  at once; if `create_upload` says there are too many, wait a minute and try
+  again.
 
 Both return `markdown` (`![name](/attachments/<id>)` for images, a link for
 videos). Paste it into a `post_progress` update, an `add_comment` comment

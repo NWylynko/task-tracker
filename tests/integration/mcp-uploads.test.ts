@@ -4,20 +4,32 @@ import {
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  inject,
+  it,
+} from "vitest";
+import { UPLOAD_CHUNK_BYTES } from "@/lib/uploads";
 import { revokeConnection } from "@/server/auth/agents/connections";
 import { db } from "@/server/db/client";
 import { attachmentUploads, attachments } from "@/server/db/schema";
 import { listAttachments } from "@/server/domain/attachments";
 import { resetEnvCache } from "@/server/env";
+import { ATTACH_FILE_MAX_BYTES } from "@/server/mcp/tools";
 import { objectStore } from "@/server/storage/object-store";
+import { cancelUpload, openUploads } from "@/server/storage/upload-sessions";
 import { RESOURCE, call, connectAgent } from "../support/agent-flow";
 import { setupTestDatabase } from "../support/db";
 import { DEV_S3 } from "../support/s3";
 
 /**
  * TT-13: agents attach screenshots and recordings over MCP, with
- * attach_file (base64) and create_upload + PUT /mcp (upload token).
+ * attach_file (base64) and create_upload + chunked PUT /mcp (upload
+ * token, fed into the upload sessions TT-12 added).
  */
 
 setupTestDatabase();
@@ -141,6 +153,7 @@ type Upload = {
   url: string;
   header: { name: string; value: string };
   urlWithToken: string;
+  chunkSize: number;
   contentType: string;
   size: number;
   expiresAt: string;
@@ -161,12 +174,14 @@ function freshIp() {
   return `203.0.113.${String(randomBytes(1)[0] ?? 1)}-${randomBytes(4).toString("hex")}`;
 }
 
-/** PUT to /mcp as an agent would: token in the header unless `url` has it. */
+type Put = { status: number; json: Record<string, unknown> };
+
+/** One PUT to /mcp, as an agent sends a chunk. */
 async function put(
   url: string,
   body: Uint8Array | ReadableStream<Uint8Array> | null,
   headers: Record<string, string> = {},
-) {
+): Promise<Put> {
   const response = await call(url, {
     method: "PUT",
     headers: { "cf-connecting-ip": freshIp(), ...headers },
@@ -177,12 +192,52 @@ async function put(
   return { status: response.status, json };
 }
 
-function sendWith(upload: Upload, extra: Record<string, string> = {}) {
+/** Headers for one chunk: the token and the chunk's length. */
+function chunkHeaders(
+  upload: Upload,
+  length: number,
+  extra: Record<string, string> = {},
+) {
   return {
     "x-upload-token": upload.header.value,
-    "content-type": upload.contentType,
+    "x-chunk-length": String(length),
+    "content-type": "application/octet-stream",
     ...extra,
   };
+}
+
+/** PUTs one chunk of `bytes` at `offset`. */
+function putChunkOf(
+  upload: Upload,
+  bytes: Uint8Array,
+  offset: number,
+  extra: Record<string, string> = {},
+) {
+  const part = bytes.subarray(offset, offset + upload.chunkSize);
+  return put(
+    `${upload.url}?offset=${String(offset)}`,
+    part,
+    chunkHeaders(upload, part.length, extra),
+  );
+}
+
+/** Sends a whole file in chunks, in order; returns every response. */
+async function sendFile(upload: Upload, bytes: Uint8Array) {
+  const responses: Put[] = [];
+  for (let offset = 0; offset < bytes.length; offset += upload.chunkSize) {
+    const response = await putChunkOf(upload, bytes, offset);
+    responses.push(response);
+    if (response.status >= 300) break;
+  }
+  return responses;
+}
+
+/** Ends every upload session the tests left open (they're shared). */
+async function closeSessions() {
+  const rows = await db()
+    .select({ sessionId: attachmentUploads.sessionId })
+    .from(attachmentUploads);
+  for (const row of rows) cancelUpload(row.sessionId);
 }
 
 let itemKey = "";
@@ -290,8 +345,16 @@ describe("attach_file", () => {
     });
   });
 
-  it("refuses files over 5 MB with a pointer to create_upload", async () => {
-    const big = file("png", 5 * 1024 * 1024 + 1);
+  it("takes files up to ~2.9 MB and points larger ones at create_upload", async () => {
+    expect(ATTACH_FILE_MAX_BYTES).toBe(3_047_424);
+    const largest = await ok(alice, "attach_file", {
+      key: itemKey,
+      filename: "largest.png",
+      data: base64(file("png", ATTACH_FILE_MAX_BYTES)),
+    });
+    expect(largest.size).toBe(ATTACH_FILE_MAX_BYTES);
+
+    const big = file("png", ATTACH_FILE_MAX_BYTES + 1);
     const result = await tool(alice, "attach_file", {
       key: itemKey,
       filename: "huge.png",
@@ -299,7 +362,7 @@ describe("attach_file", () => {
       data: base64(big),
     });
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/up to 5 MB/);
+    expect(text(result)).toMatch(/up to 2\.9 MB/);
     expect(text(result)).toContain("create_upload");
   });
 
@@ -344,21 +407,24 @@ describe("attach_file", () => {
   });
 });
 
-describe("create_upload and PUT /mcp", () => {
-  it("uploads a recording with the header token, once", async () => {
-    const mp4 = file("mp4", 300_000);
+describe("create_upload and chunked PUT /mcp", () => {
+  afterEach(closeSessions);
+
+  it("uploads a recording in chunks with the header token, once", async () => {
+    const video = file("mp4", 9 * 1024 * 1024);
     const upload = await createUpload(alice, {
       agent: "tt-x",
       filename: "demo.mp4",
       contentType: "video/mp4",
-      size: mp4.length,
+      size: video.length,
     });
     expect(upload).toMatchObject({
       method: "PUT",
       url: RESOURCE,
       header: { name: "X-Upload-Token" },
+      chunkSize: UPLOAD_CHUNK_BYTES,
       contentType: "video/mp4",
-      size: 300_000,
+      size: video.length,
       key: itemKey,
     });
     expect(upload.header.value).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -373,29 +439,34 @@ describe("create_upload and PUT /mcp", () => {
     const rows = await db().select().from(attachmentUploads);
     expect(JSON.stringify(rows)).not.toContain(upload.header.value);
 
-    const first = await put(upload.url, chunked(mp4), sendWith(upload));
-    expect(first.status).toBe(201);
-    expect(first.json).toMatchObject({
+    const responses = await sendFile(upload, video);
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 201]);
+    expect(responses[0]?.json).toEqual({
+      done: false,
+      received: UPLOAD_CHUNK_BYTES,
+      nextOffset: UPLOAD_CHUNK_BYTES,
+      size: video.length,
+    });
+    const last = responses[2]?.json ?? {};
+    expect(last).toMatchObject({
+      done: true,
       key: itemKey,
       filename: "demo.mp4",
       contentType: "video/mp4",
       kind: "video",
-      size: 300_000,
+      size: video.length,
     });
-    expect(first.json.markdown).toBe(
-      `[demo.mp4](/attachments/${String(first.json.id)})`,
-    );
+    expect(last.markdown).toBe(`[demo.mp4](/attachments/${String(last.id)})`);
     const listed = await listAttachments(db(), itemKey);
-    const saved = listed.find((a) => a.id === first.json.id);
-    expect(saved).toMatchObject({
+    expect(listed.find((a) => a.id === last.id)).toMatchObject({
       uploadedBy: { kind: "agent", name: "tt-x" },
+      size: video.length,
     });
 
-    // Reused: refused, and nothing more is stored.
-    const again = await put(upload.url, mp4, sendWith(upload));
+    // Finished: the token is dead.
+    const again = await putChunkOf(upload, video, 0);
     expect(again.status).toBe(404);
-    expect(again.json.message).toMatch(/invalid, expired or already used/);
-    expect((await listAttachments(db(), itemKey)).length).toBe(listed.length);
+    expect(again.json.message).toMatch(/invalid, expired or finished/);
   });
 
   it("takes the token from the query string too, with a matching bearer", async () => {
@@ -405,7 +476,7 @@ describe("create_upload and PUT /mcp", () => {
       contentType: "image/png",
       size: png.length,
     });
-    const result = await put(upload.urlWithToken, png, {
+    const result = await put(`${upload.urlWithToken}&offset=0`, png, {
       authorization: `Bearer ${alice.accessToken}`,
       "content-length": String(png.length),
     });
@@ -426,8 +497,8 @@ describe("create_upload and PUT /mcp", () => {
       size: png.length,
     });
     expect(upload.commentId).toBe(comment.id);
-    const result = await put(upload.url, png, sendWith(upload));
-    expect(result.json).toMatchObject({ commentId: comment.id });
+    const [result] = await sendFile(upload, png);
+    expect(result?.json).toMatchObject({ commentId: comment.id });
   });
 
   it("refuses expired tokens", async () => {
@@ -440,51 +511,46 @@ describe("create_upload and PUT /mcp", () => {
     await db()
       .update(attachmentUploads)
       .set({ expiresAt: sql`now() - interval '1 second'` });
-    const result = await put(upload.url, png, sendWith(upload));
+    const result = await putChunkOf(upload, png, 0);
     expect(result.status).toBe(404);
     expect(result.json.hint).toMatch(/create_upload again/);
   });
 
   it("refuses unknown and malformed tokens the same way", async () => {
     for (const token of ["x", "A".repeat(43), "../../etc/passwd"]) {
-      const result = await put(RESOURCE, file("png", 100), {
+      const result = await put(`${RESOURCE}?offset=0`, file("png", 100), {
         "x-upload-token": token,
+        "x-chunk-length": "100",
       });
       expect(result.status).toBe(404);
     }
   });
 
-  it("refuses another connection's bearer token, and keeps the URL usable", async () => {
+  it("refuses another connection's bearer token, and keeps the upload usable", async () => {
     const png = file("png", 1_000);
     const upload = await createUpload(alice, {
       filename: "mine.png",
       contentType: "image/png",
       size: png.length,
     });
-    const wrong = await put(
-      upload.url,
-      png,
-      sendWith(upload, { authorization: `Bearer ${bob.accessToken}` }),
-    );
+    const wrong = await putChunkOf(upload, png, 0, {
+      authorization: `Bearer ${bob.accessToken}`,
+    });
     expect(wrong.status).toBe(403);
     expect(wrong.json.error).toBe("wrong_connection");
 
-    const invalid = await put(
-      upload.url,
-      png,
-      sendWith(upload, { authorization: "Bearer not-a-real-token-at-all" }),
-    );
+    const invalid = await putChunkOf(upload, png, 0, {
+      authorization: "Bearer not-a-real-token-at-all",
+    });
     expect(invalid.status).toBe(401);
 
-    const right = await put(
-      upload.url,
-      png,
-      sendWith(upload, { authorization: `Bearer ${alice.accessToken}` }),
-    );
+    const right = await putChunkOf(upload, png, 0, {
+      authorization: `Bearer ${alice.accessToken}`,
+    });
     expect(right.status).toBe(201);
   });
 
-  it("stops working when the connection is revoked", async () => {
+  it("stops working, and ends the upload, when the connection is revoked", async () => {
     const carol = await connect("bot-carol");
     const png = file("png", 1_000);
     const upload = await createUpload(carol, {
@@ -492,27 +558,135 @@ describe("create_upload and PUT /mcp", () => {
       contentType: "image/png",
       size: png.length,
     });
+    const open = openUploads();
     await revokeConnection(carol.connectionId);
-    const result = await put(upload.url, png, sendWith(upload));
+    const result = await putChunkOf(upload, png, 0);
     expect(result.status).toBe(404);
+    expect(openUploads()).toBe(open - 1);
   });
 
-  it("lets exactly one of two concurrent PUTs use a token", async () => {
-    const png = file("png", 50_000);
+  it("ends the upload on out-of-order or damaged chunks", async () => {
+    const video = file("mp4", 6 * 1024 * 1024);
     const upload = await createUpload(alice, {
-      filename: "race.png",
-      contentType: "image/png",
-      size: png.length,
+      filename: "order.mp4",
+      contentType: "video/mp4",
+      size: video.length,
     });
-    const results = await Promise.all([
-      put(upload.url, png, sendWith(upload)),
-      put(upload.url, png, sendWith(upload)),
-    ]);
-    expect(results.map((r) => r.status).sort()).toEqual([201, 404]);
+    expect((await putChunkOf(upload, video, 0)).status).toBe(200);
+    const skipped = await putChunkOf(upload, video, 0);
+    expect(skipped.status).toBe(400);
+    expect(skipped.json.message).toMatch(/out of order/);
+    expect(skipped.json.hint).toMatch(/create_upload again/);
+    expect((await putChunkOf(upload, video, UPLOAD_CHUNK_BYTES)).status).toBe(
+      404,
+    );
+
+    // A chunk shorter than its X-Chunk-Length (cut off on the way).
+    const short = await createUpload(alice, {
+      filename: "short.mp4",
+      contentType: "video/mp4",
+      size: video.length,
+    });
+    const cut = await put(
+      `${short.url}?offset=0`,
+      chunked(video.subarray(0, 1_000_000)),
+      chunkHeaders(short, UPLOAD_CHUNK_BYTES),
+    );
+    expect(cut.status).toBe(400);
+    expect((await putChunkOf(short, video, 0)).status).toBe(404);
+    const stored = await db()
+      .select()
+      .from(attachments)
+      .where(eq(attachments.filename, "short.mp4"));
+    expect(stored).toEqual([]);
   });
 
-  it("enforces the declared size and the limits", async () => {
-    // Over the video limit: refused when asking for the URL.
+  it("refuses bad chunk framing before reading, keeping the upload", async () => {
+    const video = file("mp4", 5 * 1024 * 1024);
+    const upload = await createUpload(alice, {
+      filename: "framing.mp4",
+      contentType: "video/mp4",
+      size: video.length,
+    });
+    const headers = chunkHeaders(upload, 10);
+    const noOffset = await put(upload.url, video.subarray(0, 10), headers);
+    expect(noOffset.status).toBe(400);
+    const noLength = await put(`${upload.url}?offset=0`, null, {
+      "x-upload-token": upload.header.value,
+    });
+    expect(noLength.status).toBe(411);
+    const disagree = await put(
+      `${upload.url}?offset=0`,
+      video.subarray(0, 10),
+      {
+        ...headers,
+        "content-length": "11",
+      },
+    );
+    expect(disagree.status).toBe(400);
+    const tooBig = await put(
+      `${upload.url}?offset=0`,
+      video.subarray(0, UPLOAD_CHUNK_BYTES + 1),
+      chunkHeaders(upload, UPLOAD_CHUNK_BYTES + 1),
+    );
+    expect(tooBig.status).toBe(413);
+    const pastEnd = await put(
+      `${upload.url}?offset=${String(video.length - 5)}`,
+      video.subarray(0, 10),
+      headers,
+    );
+    expect(pastEnd.status).toBe(413);
+    const wrongType = await putChunkOf(upload, video, 0, {
+      "content-type": "image/png",
+    });
+    expect(wrongType.status).toBe(415);
+
+    // None of that ended the upload.
+    expect((await sendFile(upload, video)).map((r) => r.status)).toEqual([
+      200, 201,
+    ]);
+  });
+
+  it("refuses a second chunk while one is in flight, without ending the upload", async () => {
+    const video = file("mp4", 5 * 1024 * 1024);
+    const upload = await createUpload(alice, {
+      filename: "busy.mp4",
+      contentType: "video/mp4",
+      size: video.length,
+    });
+    const first = video.subarray(0, UPLOAD_CHUNK_BYTES);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let sent = false;
+    const slow = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (!sent) {
+          sent = true;
+          controller.enqueue(first.subarray(0, 1_000));
+          return;
+        }
+        await gate;
+        controller.enqueue(first.subarray(1_000));
+        controller.close();
+      },
+    });
+    const inFlight = put(
+      `${upload.url}?offset=0`,
+      slow,
+      chunkHeaders(upload, first.length),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const second = await putChunkOf(upload, video, 0);
+    expect(second.status).toBe(409);
+    release();
+    expect((await inFlight).status).toBe(200);
+    const rest = await putChunkOf(upload, video, UPLOAD_CHUNK_BYTES);
+    expect(rest.status).toBe(201);
+  });
+
+  it("enforces the limits and the type", async () => {
     const tooBig = await tool(alice, "create_upload", {
       key: itemKey,
       filename: "long.mp4",
@@ -530,58 +704,6 @@ describe("create_upload and PUT /mcp", () => {
     });
     expect(text(imageTooBig)).toMatch(/limit for images/);
 
-    const png = file("png", 4_000);
-    const upload = await createUpload(alice, {
-      filename: "sized.png",
-      contentType: "image/png",
-      size: png.length,
-    });
-
-    // A Content-Length over the declared size: refused before reading, and
-    // the URL still works.
-    const declaredBigger = await put(
-      upload.url,
-      file("png", 5_000),
-      sendWith(upload, { "content-length": "5000" }),
-    );
-    expect(declaredBigger.status).toBe(413);
-    const declaredSmaller = await put(
-      upload.url,
-      file("png", 3_000),
-      sendWith(upload, { "content-length": "3000" }),
-    );
-    expect(declaredSmaller.status).toBe(400);
-
-    // More bytes than declared, without a Content-Length: cut off while
-    // streaming, nothing saved, and the URL is used up.
-    const before = (await listAttachments(db(), itemKey)).length;
-    const streamedMore = await put(
-      upload.url,
-      chunked(file("png", 200_000), 1_000),
-      sendWith(upload),
-    );
-    expect(streamedMore.status).toBe(413);
-    expect(streamedMore.json.error).toBe("size_mismatch");
-    expect((await listAttachments(db(), itemKey)).length).toBe(before);
-    expect((await put(upload.url, png, sendWith(upload))).status).toBe(404);
-
-    // Fewer bytes than declared.
-    const short = await createUpload(alice, {
-      filename: "short.png",
-      contentType: "image/png",
-      size: 4_000,
-    });
-    const streamedLess = await put(
-      short.url,
-      chunked(file("png", 3_000)),
-      sendWith(short),
-    );
-    expect(streamedLess.status).toBe(400);
-    expect(streamedLess.json.message).toMatch(/fewer bytes/);
-    expect((await listAttachments(db(), itemKey)).length).toBe(before);
-  });
-
-  it("enforces the declared type", async () => {
     const html = await tool(alice, "create_upload", {
       key: itemKey,
       filename: "x.html",
@@ -591,23 +713,38 @@ describe("create_upload and PUT /mcp", () => {
     expect(html.isError).toBe(true);
     expect(text(html)).toMatch(/Only PNG, JPEG, GIF and WebP/);
 
-    const png = file("png", 1_000);
+    // The bytes must be what was declared.
+    const svg = file("svg", 1_000);
     const upload = await createUpload(alice, {
       filename: "t.png",
       contentType: "image/png",
-      size: png.length,
+      size: svg.length,
     });
-    const wrongHeader = await put(
-      upload.url,
-      png,
-      sendWith(upload, { "content-type": "video/mp4" }),
-    );
-    expect(wrongHeader.status).toBe(415);
+    const [refused] = await sendFile(upload, svg);
+    expect(refused?.status).toBe(400);
+    expect(refused?.json.message).toMatch(/Only PNG, JPEG/);
+  });
 
-    // The bytes must be what was declared.
-    const svg = await put(upload.url, file("svg", 1_000), sendWith(upload));
-    expect(svg.status).toBe(400);
-    expect(svg.json.message).toMatch(/Only PNG, JPEG/);
+  it("says when too many uploads are running", async () => {
+    const opened: Upload[] = [];
+    while (openUploads() < 6) {
+      opened.push(
+        await createUpload(alice, {
+          filename: "wait.mp4",
+          contentType: "video/mp4",
+          size: 1_000,
+        }),
+      );
+    }
+    const refused = await tool(alice, "create_upload", {
+      key: itemKey,
+      filename: "one-more.mp4",
+      contentType: "video/mp4",
+      size: 1_000,
+    });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toMatch(/Too many uploads/);
+    expect(text(refused)).toMatch(/call create_upload again/);
   });
 
   it("rate-limits by client address", async () => {
@@ -616,16 +753,16 @@ describe("create_upload and PUT /mcp", () => {
       "x-upload-token": "x",
     };
     const statuses: number[] = [];
-    for (let i = 0; i < 31; i++) {
-      const response = await call(RESOURCE, {
+    for (let i = 0; i < 121; i++) {
+      const response = await call(`${RESOURCE}?offset=0`, {
         method: "PUT",
         headers,
         body: "x",
       });
       statuses.push(response.status);
     }
-    expect(statuses.slice(0, 30).every((s) => s === 404)).toBe(true);
-    expect(statuses[30]).toBe(429);
+    expect(statuses.slice(0, 120).every((s) => s === 404)).toBe(true);
+    expect(statuses[120]).toBe(429);
   });
 });
 
@@ -656,31 +793,30 @@ describe("the /mcp route", () => {
       contentType: "image/png",
       size: png.length,
     });
-    const wrongHost = await call(upload.url, {
+    const url = `${upload.url}?offset=0`;
+    const wrongHost = await call(url, {
       method: "PUT",
-      headers: { ...sendWith(upload), host: "evil.test" },
+      headers: { ...chunkHeaders(upload, png.length), host: "evil.test" },
       body: png,
     });
     expect(wrongHost.status).toBe(403);
-    const wrongOrigin = await call(upload.url, {
+    const wrongOrigin = await call(url, {
       method: "PUT",
-      headers: { ...sendWith(upload), origin: "https://evil.test" },
+      headers: {
+        ...chunkHeaders(upload, png.length),
+        origin: "https://evil.test",
+      },
       body: png,
     });
     expect(wrongOrigin.status).toBe(403);
-    // Neither used the token up.
-    expect((await put(upload.url, png, sendWith(upload))).status).toBe(201);
+    // Neither ended the upload.
+    expect((await putChunkOf(upload, png, 0)).status).toBe(201);
   });
 });
 
 describe("with storage off", () => {
-  it("refuses both tools and pending uploads", async () => {
+  it("refuses both tools", async () => {
     const png = file("png", 1_000);
-    const upload = await createUpload(alice, {
-      filename: "off.png",
-      contentType: "image/png",
-      size: png.length,
-    });
     setEnv(S3_OFF);
     try {
       const attach = await tool(alice, "attach_file", {
@@ -699,10 +835,7 @@ describe("with storage off", () => {
         size: 100,
       });
       expect(text(create)).toMatch(/turned off/);
-
-      const result = await put(upload.url, png, sendWith(upload));
-      expect(result.status).toBe(503);
-      expect(result.json.error).toBe("unavailable");
+      expect(text(create)).toContain("(unavailable)");
     } finally {
       setEnv(S3_ENV);
     }

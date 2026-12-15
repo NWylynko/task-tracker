@@ -1,6 +1,7 @@
 CREATE TABLE "attachment_uploads" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"token_hash" text NOT NULL,
+	"session_id" text NOT NULL,
 	"connection_id" uuid NOT NULL,
 	"agent_name" text NOT NULL,
 	"item_id" uuid NOT NULL,

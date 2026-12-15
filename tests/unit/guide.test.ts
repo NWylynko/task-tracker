@@ -53,4 +53,19 @@ describe("SKILL.md", () => {
       );
     }
   });
+
+  it("shows the same chunk loop create_upload returns", async () => {
+    const { uploadLoop } = await import("@/lib/upload-loop");
+    const loop = uploadLoop({
+      file: "demo.mp4",
+      url: "https://tracker.example.com/mcp",
+      token: "…",
+      chunkSize: 4194304,
+    });
+    const indented = loop
+      .split("\n")
+      .map((line) => `  ${line}`)
+      .join("\n");
+    expect(guide).toContain(indented);
+  });
 });

@@ -1,5 +1,9 @@
 import "server-only";
-import type { McpServer } from "@modelcontextprotocol/server";
+import {
+  DEFAULT_MAX_REQUEST_BODY_SIZE,
+  type McpServer,
+} from "@modelcontextprotocol/server";
+import { formatBytes } from "@/lib/uploads";
 import { z } from "zod";
 import { LABEL_COLORS } from "@/lib/enums";
 import { db } from "@/server/db/client";
@@ -72,6 +76,7 @@ import { getStack, getStackInput, recordWork } from "@/server/domain/work";
 import { logger } from "@/server/logger";
 import { readGuide, SKILL_VERSION } from "./guide";
 import { UPLOAD_PARAM } from "./upload";
+import { uploadLoop } from "@/lib/upload-loop";
 import {
   attachmentOut,
   toAttachmentOut,
@@ -98,7 +103,16 @@ import {
 } from "./views";
 
 /** Decoded size attach_file accepts; larger files use create_upload. */
-export const ATTACH_FILE_MAX_BYTES = 5 * 1024 * 1024;
+/**
+ * The largest file attach_file takes: what fits as base64 in the MCP SDK's
+ * request body limit (4 MiB) with room for the JSON-RPC envelope. About
+ * 2.9 MB; larger files go through create_upload.
+ */
+const ENVELOPE_BYTES = 128 * 1024;
+export const ATTACH_FILE_MAX_BYTES = Math.floor(
+  ((DEFAULT_MAX_REQUEST_BODY_SIZE - ENVELOPE_BYTES) / 4) * 3,
+);
+const ATTACH_FILE_MAX = formatBytes(ATTACH_FILE_MAX_BYTES);
 
 const EMBED_NOTE =
   " To show a screenshot or recording, attach it first (attach_file or create_upload) and paste the `markdown` it returns into the body.";
@@ -120,9 +134,9 @@ export function decodeAttachData(raw: string): Uint8Array {
   if (bytes > ATTACH_FILE_MAX_BYTES) {
     throw new DomainError(
       "invalid",
-      `attach_file takes files up to 5 MB; this one is ${(bytes / 1024 / 1024).toFixed(1)} MB.`,
+      `attach_file takes files up to ${ATTACH_FILE_MAX}; this one is ${formatBytes(bytes)}.`,
       {
-        hint: "Use create_upload for larger files, then PUT the bytes to the URL it returns.",
+        hint: "Use create_upload for larger files, then PUT the file to /mcp in chunks as it explains.",
       },
     );
   }
@@ -1047,8 +1061,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     "attach_file",
     {
       title: "Attach a file",
-      description:
-        "Attach a screenshot or short recording (PNG, JPEG, GIF, WebP, MP4 or WebM, up to 5 MB) to a ticket or one of its discussion comments, as base64. Returns the markdown to embed in a comment, progress update or description. For anything over 5 MB use create_upload.",
+      description: `Attach a screenshot or short recording (PNG, JPEG, GIF, WebP, MP4 or WebM, up to ${ATTACH_FILE_MAX}) to a ticket or one of its discussion comments, as base64. Returns the markdown to embed in a comment, progress update or description. For anything larger use create_upload.`,
       input: z.object({
         key: itemKeySchema,
         commentId: z
@@ -1065,7 +1078,9 @@ export function registerTools(server: McpServer, connection: Connection) {
           ),
         data: z
           .string()
-          .describe("The file, base64-encoded (max 5 MB decoded)"),
+          .describe(
+            `The file, base64-encoded (at most ${ATTACH_FILE_MAX} decoded)`,
+          ),
         agent: agentField,
       }),
       output: attachmentOut,
@@ -1089,9 +1104,8 @@ export function registerTools(server: McpServer, connection: Connection) {
   tool(
     "create_upload",
     {
-      title: "Create an upload URL",
-      description:
-        "For files over 5 MB (recordings, up to the server's video limit): returns a single-use upload URL, valid for 10 minutes, for one file of the declared exact size and type, attached to a ticket (or a discussion comment). PUT the raw bytes to `url` with the `X-Upload-Token` header (preferred; `urlWithToken` is a fallback) and Content-Type set; the response is JSON with the attachment and the markdown to embed.",
+      title: "Upload a large file",
+      description: `For files over ${ATTACH_FILE_MAX} (recordings, up to the server's video limit): opens an upload of one file, of the declared exact size and type, to a ticket (or a discussion comment), and returns a token for it, valid for 10 minutes. Send the file in order, in chunks of at most \`chunkSize\` bytes: PUT each to \`url\` with \`?offset=<where it starts>\`, the \`X-Upload-Token\` header (preferred; \`urlWithToken\` puts it in the query instead) and \`X-Chunk-Length\`. Don't pause more than a minute between chunks. The last chunk's response has the attachment and the markdown to embed. The result text has a shell loop that does all this.`,
       input: withAgent(createUploadInput),
       output: uploadOut,
       annotations: WRITE,
@@ -1106,16 +1120,18 @@ export function registerTools(server: McpServer, connection: Connection) {
       );
       return {
         text: [
-          `Upload URL for ${out.filename} on ${out.key}, valid until ${grant.expiresAt.toISOString()} and for one PUT of exactly ${String(out.size)} bytes:`,
+          `Upload open for ${out.filename} (${String(out.size)} bytes) on ${out.key}, until ${grant.expiresAt.toISOString()}. Send it in order, in chunks of at most ${String(out.chunkSize)} bytes, with no more than a minute between chunks:`,
           "",
           "```sh",
-          `curl --fail-with-body -X PUT ${out.url} \\`,
-          `  -H 'X-Upload-Token: ${grant.token}' \\`,
-          `  -H 'Content-Type: ${out.contentType}' \\`,
-          `  --data-binary @${shellQuoteFilename(out.filename)}`,
+          uploadLoop({
+            file: out.filename,
+            url: out.url,
+            token: grant.token,
+            chunkSize: out.chunkSize,
+          }),
           "```",
           "",
-          "If you can't set headers, PUT to `urlWithToken` instead. The response has the `markdown` to embed.",
+          "Each chunk answers `{done: false, nextOffset}`; the last answers `{done: true, ..., markdown}`. If a chunk fails, read the JSON error: most failures end the upload, so call create_upload again and start over. If you can't set headers, use `urlWithToken` (plus `&offset=`) instead of the X-Upload-Token header.",
         ].join("\n"),
         data: out,
       };
@@ -1222,11 +1238,4 @@ export function registerTools(server: McpServer, connection: Connection) {
       };
     },
   );
-}
-
-/** The filename as a curl argument in the example command. */
-function shellQuoteFilename(name: string): string {
-  return /^[A-Za-z0-9._-]+$/.test(name)
-    ? name
-    : `'${name.replace(/'/g, "'\\''")}'`;
 }
