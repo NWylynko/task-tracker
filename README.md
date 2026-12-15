@@ -196,6 +196,147 @@ the app; one that is too narrow only stops agents connecting.
 The tracker's Content Security Policy blocks scripts from other origins, so
 leave Rocket Loader and Web Analytics off for this hostname.
 
+### 5. Attachments (optional)
+
+Images and videos on tickets are stored in an S3-compatible bucket and served
+by the app itself, after it checks who is asking; the bucket is never public.
+Attachments stay **off** until all four of `S3_ENDPOINT`, `S3_BUCKET`,
+`S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` are set. Setting only some of
+them is a configuration error: `/readyz` fails, so the new pod never becomes
+ready, and its log names the missing ones.
+
+Any S3 API works. To keep everything in the cluster,
+[deploy/k8s/storage](deploy/k8s/storage) runs
+[versitygw](https://github.com/versity/versitygw) (an S3 gateway over a plain
+directory, the same server CI tests against) on a PersistentVolumeClaim:
+one non-root replica with a read-only root filesystem, a ClusterIP Service on
+port 7070 with no Ingress or Tunnel route, a NetworkPolicy that lets only the
+tracker in, and a Job that creates the bucket. It is separate from the base,
+so nothing changes until you add it to your overlay.
+
+1. Create the gateway's credentials, and give the app the same pair:
+
+   ```sh
+   ACCESS_KEY="$(openssl rand -hex 16)"
+   SECRET_KEY="$(openssl rand -hex 32)"
+
+   kubectl -n tracker create secret generic task-tracker-storage \
+     --from-literal=ROOT_ACCESS_KEY_ID="$ACCESS_KEY" \
+     --from-literal=ROOT_SECRET_ACCESS_KEY="$SECRET_KEY"
+
+   kubectl -n tracker patch secret task-tracker --type merge -p \
+     "{\"stringData\":{\"S3_ACCESS_KEY_ID\":\"$ACCESS_KEY\",\"S3_SECRET_ACCESS_KEY\":\"$SECRET_KEY\"}}"
+
+   unset ACCESS_KEY SECRET_KEY
+   ```
+
+2. Add the rest to the ConfigMap (the bucket Job reads `S3_BUCKET` from it
+   too). Use your namespace in the endpoint:
+
+   ```sh
+   kubectl -n tracker patch configmap task-tracker-config --type merge -p '{"data":{
+     "S3_ENDPOINT":"http://task-tracker-storage.tracker.svc.cluster.local:7070",
+     "S3_BUCKET":"tracker-attachments",
+     "S3_FORCE_PATH_STYLE":"true"}}'
+   ```
+
+   Optional: `S3_REGION` (default `us-east-1`), and the largest upload in
+   megabytes, `ATTACHMENT_MAX_IMAGE_MB` (default 10) and
+   `ATTACHMENT_MAX_VIDEO_MB` (default 100). See [.env.example](.env.example).
+
+3. Add the storage to your overlay, next to the base. The volume uses the
+   default StorageClass and asks for 20Gi; patch it if you want otherwise.
+   Its filesystem must support extended attributes (ext4 and xfs do).
+
+   ```yaml
+   # kustomization.yaml
+   apiVersion: kustomize.config.k8s.io/v1beta1
+   kind: Kustomization
+   namespace: tracker
+   resources:
+     - https://github.com/NWylynko/task-tracker//deploy/k8s?ref=main
+     - https://github.com/NWylynko/task-tracker//deploy/k8s/storage?ref=main
+   images:
+     - name: ghcr.io/nwylynko/task-tracker
+       digest: sha256:…
+   patches:
+     - target:
+         kind: PersistentVolumeClaim
+         name: task-tracker-storage
+       patch: |
+         - op: replace
+           path: /spec/resources/requests/storage
+           value: 50Gi
+         - op: add
+           path: /spec/storageClassName
+           value: your-storage-class
+   ```
+
+   ```sh
+   kubectl apply -k .
+   kubectl -n tracker rollout restart deployment/task-tracker   # picks up the new config
+   ```
+
+**Check it works:**
+
+```sh
+kubectl -n tracker rollout status deployment/task-tracker-storage
+kubectl -n tracker logs job/task-tracker-storage-bucket   # "created bucket …" or "… already exists"
+kubectl -n tracker rollout status deployment/task-tracker   # finishes only if the S3 settings are complete
+```
+
+Then attach a small image to a ticket and look for it on the volume:
+
+```sh
+kubectl -n tracker exec deployment/task-tracker-storage -- ls -R /data/tracker-attachments
+```
+
+The bucket Job deletes itself an hour after it finishes; a later
+`kubectl apply -k` runs it again, which is harmless. If you change
+`S3_BUCKET` within that hour, delete the Job first
+(`kubectl -n tracker delete job task-tracker-storage-bucket`).
+
+**Back up** the bucket together with the database: attachment details live
+in Postgres and the files in the bucket, and each is useless without the
+other. If your storage supports CSI VolumeSnapshots, snapshot the
+`task-tracker-storage` PVC. Otherwise copy the objects out over the S3 API
+with [rclone](https://rclone.org), which also keeps their metadata:
+
+```sh
+kubectl -n tracker port-forward service/task-tracker-storage 7070:7070 &
+
+export RCLONE_CONFIG_TRACKER_TYPE=s3 RCLONE_CONFIG_TRACKER_PROVIDER=Other
+export RCLONE_CONFIG_TRACKER_ENDPOINT=http://localhost:7070
+export RCLONE_CONFIG_TRACKER_ACCESS_KEY_ID="$(kubectl -n tracker get secret task-tracker-storage -o jsonpath='{.data.ROOT_ACCESS_KEY_ID}' | base64 -d)"
+export RCLONE_CONFIG_TRACKER_SECRET_ACCESS_KEY="$(kubectl -n tracker get secret task-tracker-storage -o jsonpath='{.data.ROOT_SECRET_ACCESS_KEY}' | base64 -d)"
+
+rclone sync tracker:tracker-attachments ./tracker-attachments-backup
+```
+
+**Moving to Cloudflare R2 later:** create an R2 bucket and an R2 API token
+with Object Read & Write on it, then copy the objects across with rclone
+(with the port-forward and `tracker:` remote above, plus an `r2:` remote set
+up the same way with `PROVIDER=Cloudflare` and
+`ENDPOINT=https://<account id>.r2.cloudflarestorage.com`):
+
+```sh
+rclone copy tracker:tracker-attachments r2:<r2 bucket>
+```
+
+Point the app at R2 (`S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com`,
+`S3_REGION=auto`, `S3_BUCKET=<r2 bucket>`, and the token's keys in the Secret),
+restart it, and run the same `rclone copy` once more to pick up anything
+uploaded in between. Once attachments open from R2, remove
+`deploy/k8s/storage` from your overlay and delete what it created
+(`kubectl apply -k` doesn't remove anything by itself):
+
+```sh
+kubectl -n tracker delete deployment,service,networkpolicy,pvc -l app.kubernetes.io/component=storage
+kubectl -n tracker delete secret task-tracker-storage
+```
+
+Deleting the PVC deletes the files, so keep a backup until you're sure.
+
 ## Security
 
 - **You:** Cloudflare Access in front, plus the tracker's own check of the
