@@ -1,9 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
+import { DEV_S3 } from "./tests/support/s3";
 import {
   AUDIENCE,
   BASE_URL,
   DATABASE_URL,
   E2E_PORT,
+  S3_BUCKET,
+  S3_ENDPOINT,
   STUB_URL,
   TEAM_DOMAIN,
 } from "./tests/e2e/support/settings";
@@ -68,6 +71,10 @@ export default defineConfig({
         CF_ACCESS_CERTS_URL: `${STUB_URL}/cdn-cgi/access/certs`,
         OWNER_NAME: "Owner",
         LOG_LEVEL: "warn",
+        S3_ENDPOINT,
+        S3_BUCKET,
+        S3_ACCESS_KEY_ID: DEV_S3.accessKeyId,
+        S3_SECRET_ACCESS_KEY: DEV_S3.secretAccessKey,
       },
     },
   ],

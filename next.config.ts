@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 import {
+  ATTACHMENT_HEADERS,
+  ATTACHMENT_SOURCE,
   COOP_HEADER,
   COOP_SOURCE,
   securityHeaders,
@@ -27,6 +29,8 @@ const nextConfig: NextConfig = {
     return Promise.resolve([
       { source: "/:path*", headers: securityHeaders(dev) },
       { source: COOP_SOURCE, headers: [COOP_HEADER] },
+      // Must stay after the app-wide headers: the later entry wins.
+      { source: ATTACHMENT_SOURCE, headers: ATTACHMENT_HEADERS },
     ]);
   },
   turbopack: {

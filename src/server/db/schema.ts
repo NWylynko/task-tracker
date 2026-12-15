@@ -15,6 +15,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { v7 as uuidv7 } from "uuid";
+import { ATTACHMENT_CONTENT_TYPES } from "@/lib/attachment-types";
 
 /* ------------------------------------------------------------------ enums */
 
@@ -409,6 +410,47 @@ export const comments = pgTable(
   (t) => [
     index().on(t.itemId, t.createdAt),
     index("comments_search_idx").using("gin", t.search),
+  ],
+);
+
+/* ------------------------------------------------------------ attachments */
+
+/**
+ * An image or video stored in S3-compatible storage under `storageKey`,
+ * attached to an item (its description) or to one of its comments. Bytes
+ * never touch the database; the type is checked against the file's contents
+ * before the row is written, and the CHECK keeps the list closed.
+ */
+export const attachments = pgTable(
+  "attachments",
+  {
+    id: id(),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    commentId: uuid().references(() => comments.id, { onDelete: "cascade" }),
+    uploaderKind: actorKind().notNull(),
+    uploaderName: text().notNull(),
+    uploaderConnectionId: uuid().references(() => agentConnections.id, {
+      onDelete: "set null",
+    }),
+    filename: text().notNull(),
+    contentType: text().notNull(),
+    size: integer().notNull(),
+    storageKey: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex().on(t.storageKey),
+    index().on(t.itemId, t.createdAt),
+    index().on(t.commentId),
+    check("attachments_size_positive", sql`${t.size} > 0`),
+    check(
+      "attachments_content_type",
+      sql.raw(
+        `"content_type" IN (${ATTACHMENT_CONTENT_TYPES.map((type) => `'${type}'`).join(", ")})`,
+      ),
+    ),
   ],
 );
 

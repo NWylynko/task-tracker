@@ -20,7 +20,9 @@ export type ActivityKind =
   | "link_added"
   | "link_removed"
   | "work_recorded"
-  | "work_updated";
+  | "work_updated"
+  | "attachment_added"
+  | "attachment_removed";
 
 export async function recordActivity(
   tx: Executor,

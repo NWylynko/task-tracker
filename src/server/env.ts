@@ -21,6 +21,21 @@ const commaList = z
       .filter((entry) => entry.length > 0),
   );
 
+/** Settings for S3-compatible attachment storage; all or nothing. */
+export const S3_KEYS = [
+  "S3_ENDPOINT",
+  "S3_BUCKET",
+  "S3_ACCESS_KEY_ID",
+  "S3_SECRET_ACCESS_KEY",
+] as const;
+
+const optionalText = z
+  .string()
+  .optional()
+  .transform((value) => (value?.trim() ? value.trim() : undefined));
+
+const megabytes = z.coerce.number().positive().max(1024);
+
 const schema = z
   .object({
     NODE_ENV: z
@@ -51,6 +66,30 @@ const schema = z
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
+    /**
+     * Attachment storage (S3 API). Attachments are off unless the endpoint,
+     * bucket and both keys are set; setting only some of them is an error.
+     */
+    S3_ENDPOINT: optionalText.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    S3_REGION: optionalText.pipe(z.string().default("us-east-1")),
+    S3_BUCKET: optionalText.pipe(
+      z
+        .string()
+        .regex(
+          /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/,
+          "a bucket name: 3-63 lowercase letters, digits, '.' or '-'",
+        )
+        .optional(),
+    ),
+    S3_ACCESS_KEY_ID: optionalText,
+    S3_SECRET_ACCESS_KEY: optionalText,
+    /** Path-style URLs (endpoint/bucket/key); most self-hosted servers need it. */
+    S3_FORCE_PATH_STYLE: z
+      .enum(["true", "false", "1", "0", ""])
+      .optional()
+      .transform((value) => value !== "false" && value !== "0"),
+    ATTACHMENT_MAX_IMAGE_MB: megabytes.default(10),
+    ATTACHMENT_MAX_VIDEO_MB: megabytes.default(100),
   })
   .superRefine((env, ctx) => {
     if (env.AUTH_DEV_BYPASS && env.NODE_ENV === "production") {
@@ -59,6 +98,18 @@ const schema = z
         path: ["AUTH_DEV_BYPASS"],
         message: "AUTH_DEV_BYPASS must not be set in production",
       });
+    }
+    const s3Set = S3_KEYS.filter((key) => env[key] !== undefined);
+    if (s3Set.length > 0 && s3Set.length < S3_KEYS.length) {
+      for (const key of S3_KEYS) {
+        if (env[key] === undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: `${key} is required when any of ${S3_KEYS.join(", ")} is set (leave them all unset to turn attachments off)`,
+          });
+        }
+      }
     }
     if (!env.AUTH_DEV_BYPASS) {
       for (const key of ["CF_ACCESS_TEAM_DOMAIN", "CF_ACCESS_AUD"] as const) {
@@ -74,6 +125,34 @@ const schema = z
   });
 
 export type Env = z.infer<typeof schema>;
+
+export type S3Settings = {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  forcePathStyle: boolean;
+};
+
+/** The storage settings, or null when attachments are turned off. */
+export function s3Settings(config: Env = env()): S3Settings | null {
+  const {
+    S3_ENDPOINT: endpoint,
+    S3_BUCKET: bucket,
+    S3_ACCESS_KEY_ID: accessKeyId,
+    S3_SECRET_ACCESS_KEY: secretAccessKey,
+  } = config;
+  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return null;
+  return {
+    endpoint,
+    region: config.S3_REGION,
+    bucket,
+    accessKeyId,
+    secretAccessKey,
+    forcePathStyle: config.S3_FORCE_PATH_STYLE,
+  };
+}
 
 let cached: Env | undefined;
 

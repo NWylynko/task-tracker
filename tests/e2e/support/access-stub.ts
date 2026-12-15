@@ -2,6 +2,7 @@
  * Stands in for Cloudflare Access during end-to-end tests:
  *
  * - resets the e2e database and runs the migrations,
+ * - creates the attachments bucket if it doesn't exist,
  * - generates a throwaway RSA key pair (nothing is committed),
  * - serves its public key at /cdn-cgi/access/certs, where the app is pointed
  *   by CF_ACCESS_CERTS_URL,
@@ -13,7 +14,15 @@ import { createServer } from "node:http";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import postgres from "postgres";
 import { runMigrations } from "../../../scripts/migrate";
-import { AUDIENCE, DATABASE_URL, STUB_PORT, TEAM_DOMAIN } from "./settings";
+import { ensureBucket } from "../../support/s3";
+import {
+  AUDIENCE,
+  DATABASE_URL,
+  S3_BUCKET,
+  S3_ENDPOINT,
+  STUB_PORT,
+  TEAM_DOMAIN,
+} from "./settings";
 
 async function resetDatabase() {
   const target = new URL(DATABASE_URL);
@@ -33,7 +42,7 @@ async function resetDatabase() {
 }
 
 async function main() {
-  await resetDatabase();
+  await Promise.all([resetDatabase(), ensureBucket(S3_ENDPOINT, S3_BUCKET)]);
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const jwk = {
     ...(await exportJWK(publicKey)),
