@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import {
@@ -380,4 +380,30 @@ async function itemKeyById(tx: Executor, itemId: string) {
     .where(eq(items.id, itemId));
   if (!row) throw notFound("Item");
   return { key: `${row.projectKey}-${row.number}`, projectKey: row.projectKey };
+}
+
+/**
+ * Whether each of these attachments is an image or a video, for rendering
+ * `![…](/attachments/<id>)` in markdown. Unknown and malformed ids are left
+ * out.
+ */
+export async function attachmentKinds(
+  tx: Executor,
+  ids: readonly string[],
+): Promise<Map<string, AttachmentKind>> {
+  const valid = [...new Set(ids)].filter(
+    (id) => idSchema.safeParse(id).success,
+  );
+  if (valid.length === 0) return new Map();
+  const rows = await tx
+    .select({ id: attachments.id, contentType: attachments.contentType })
+    .from(attachments)
+    .where(inArray(attachments.id, valid));
+  const kinds = new Map<string, AttachmentKind>();
+  for (const row of rows) {
+    if (isAttachmentContentType(row.contentType)) {
+      kinds.set(row.id, ATTACHMENT_TYPES[row.contentType].kind);
+    }
+  }
+  return kinds;
 }

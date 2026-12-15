@@ -243,6 +243,10 @@ so nothing changes until you add it to your overlay.
    Optional: `S3_REGION` (default `us-east-1`), and the largest upload in
    megabytes, `ATTACHMENT_MAX_IMAGE_MB` (default 10) and
    `ATTACHMENT_MAX_VIDEO_MB` (default 100). See [.env.example](.env.example).
+   The web app uploads in chunks of 4 MB, whatever the file size, so anything
+   in front of the app must accept request bodies of at least 4 MB. Cloudflare
+   does; an nginx Ingress defaults to 1 MB, so give it
+   `nginx.ingress.kubernetes.io/proxy-body-size: "8m"`.
 
 3. Add the storage to your overlay, next to the base. The volume uses the
    default StorageClass and asks for 20Gi; patch it if you want otherwise.

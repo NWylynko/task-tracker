@@ -7,6 +7,7 @@ import { revokeConnection } from "@/server/auth/agents/connections";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import type { OwnerActor } from "@/server/domain/actor";
+import { deleteAttachment } from "@/server/domain/attachments";
 import {
   addComment,
   deleteComment,
@@ -141,6 +142,11 @@ export async function editCommentAction(input: unknown) {
 
 export async function deleteCommentAction(id: string) {
   return run((owner) => deleteComment(owner, id));
+}
+
+/** Removes an attachment and its file (owner only, as every action is). */
+export async function deleteAttachmentAction(id: string) {
+  return run((owner) => deleteAttachment(owner, id));
 }
 
 export async function createLabelAction(input: unknown) {

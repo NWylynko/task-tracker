@@ -29,10 +29,11 @@ import { useAction } from "@/lib/use-action";
 
 export function CommentBox({ itemKey }: { itemKey: string }) {
   const [body, setBody] = useState("");
+  const [uploading, setUploading] = useState(false);
   const { pending, run } = useAction();
 
   async function submit() {
-    if (body.trim() === "") return;
+    if (body.trim() === "" || uploading) return;
     const result = await run(() => addCommentAction({ key: itemKey, body }));
     if (result) setBody("");
   }
@@ -46,12 +47,14 @@ export function CommentBox({ itemKey }: { itemKey: string }) {
         onSubmit={() => void submit()}
         rows={4}
         placeholder="Leave a comment… (⌘/Ctrl+Enter to send)"
+        attachments
+        onUploadingChange={setUploading}
       />
       <div className="flex justify-end">
         <Button
           size="sm"
           onClick={() => void submit()}
-          disabled={pending || body.trim() === ""}
+          disabled={pending || uploading || body.trim() === ""}
         >
           Comment
         </Button>
@@ -80,6 +83,7 @@ export function CommentCard({
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [value, setValue] = useState(source);
+  const [uploading, setUploading] = useState(false);
   const { pending, run } = useAction();
 
   return (
@@ -132,6 +136,8 @@ export function CommentCard({
               }}
               rows={4}
               autoFocus
+              attachments
+              onUploadingChange={setUploading}
             />
             <div className="flex justify-end gap-2">
               <Button
@@ -145,7 +151,7 @@ export function CommentCard({
               </Button>
               <Button
                 size="sm"
-                disabled={pending || value.trim() === ""}
+                disabled={pending || uploading || value.trim() === ""}
                 onClick={() => void save()}
               >
                 Save
@@ -183,7 +189,7 @@ export function CommentCard({
   );
 
   async function save() {
-    if (value.trim() === "") return;
+    if (value.trim() === "" || uploading) return;
     const result = await run(() => editCommentAction({ id, body: value }));
     if (result) setEditing(false);
   }
