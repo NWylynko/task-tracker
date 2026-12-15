@@ -1,0 +1,15 @@
+# The objects themselves. Uses the cluster's default StorageClass; set
+# `storageClassName` or a different size from your overlay (README shows a
+# patch). The filesystem must support extended attributes (ext4 and xfs do),
+# where versitygw keeps object metadata.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: task-tracker-storage
+  labels:
+    app.kubernetes.io/component: storage
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 20Gi

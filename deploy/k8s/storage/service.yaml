@@ -1,0 +1,17 @@
+# In-cluster only. Don't add an Ingress or Tunnel route for it: the app
+# serves attachments itself, after checking who is asking.
+apiVersion: v1
+kind: Service
+metadata:
+  name: task-tracker-storage
+  labels:
+    app.kubernetes.io/component: storage
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: task-tracker
+    app.kubernetes.io/component: storage
+  ports:
+    - name: s3
+      port: 7070
+      targetPort: s3

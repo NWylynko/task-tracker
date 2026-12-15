@@ -1,0 +1,36 @@
+# Optional S3-compatible storage for attachments: versitygw (an S3 gateway
+# over a plain directory) on a PersistentVolumeClaim, reachable only inside
+# the cluster. The base (../) doesn't include this; add it to your overlay
+# next to the base when you want attachments (see README, "5. Attachments").
+#
+# Reads Secret `task-tracker-storage` (ROOT_ACCESS_KEY_ID and
+# ROOT_SECRET_ACCESS_KEY, which you create) and S3_BUCKET from the app's
+# ConfigMap `task-tracker-config`. No values live in this repository.
+#
+# The image is pinned by tag. To pin the digest too, from your overlay:
+#   docker buildx imagetools inspect versity/versitygw:v1.12.0   # shows Digest
+#   kustomize edit set image versity/versitygw=versity/versitygw:v1.12.0@sha256:…
+# (and likewise amazon/aws-cli, used once to create the bucket). Bump the tag
+# together with tests/support/s3.ts, which CI tests the app against.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/name: task-tracker
+      app.kubernetes.io/part-of: task-tracker
+    includeSelectors: false
+    includeTemplates: true
+resources:
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - bucket-job.yaml
+  # Lets only the tracker (and the bucket Job) reach the gateway. Harmless if
+  # your CNI doesn't enforce NetworkPolicy (it is then simply ignored); delete
+  # this line if you manage network policy some other way.
+  - networkpolicy.yaml
+images:
+  - name: versity/versitygw
+    newTag: v1.12.0
+  - name: amazon/aws-cli
+    newTag: 2.44.0
