@@ -28,6 +28,9 @@ import {
   type WorkRecordView,
 } from "@/server/domain/queries";
 import type { StackNode } from "@/server/domain/work";
+import type { AttachmentView } from "@/server/domain/attachments";
+import type { UploadGrant } from "@/server/domain/attachment-uploads";
+import { ATTACHMENT_CONTENT_TYPES } from "@/lib/attachment-types";
 
 /**
  * What MCP tools return: typed structured content (the output schemas
@@ -195,6 +198,11 @@ export const timelineEntryOut = z.object({
   kind: z.string().optional(),
   actor: z.string().optional(),
   actorKind: z.enum(ACTOR_KINDS).optional(),
+  via: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("The connection the agent acted through"),
   data: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -214,6 +222,40 @@ export const stackOut = z.object({
       item: itemRefOut,
     }),
   ),
+});
+
+export const attachmentOut = z.object({
+  id: z.string(),
+  key: z.string(),
+  commentId: z.string().nullable(),
+  filename: z.string(),
+  contentType: z.enum(ATTACHMENT_CONTENT_TYPES),
+  kind: z.enum(["image", "video"]),
+  size: z.number().describe("Bytes"),
+  url: z
+    .string()
+    .describe("Path the owner's browser opens; agents can't fetch it"),
+  markdown: z
+    .string()
+    .describe("Paste into a comment, progress update or description"),
+});
+
+export const uploadOut = z.object({
+  method: z.literal("PUT"),
+  url: z.string().describe("Where to PUT each chunk, with ?offset="),
+  header: z
+    .object({ name: z.string(), value: z.string() })
+    .describe("The upload token, as a header on every chunk"),
+  urlWithToken: z
+    .string()
+    .describe("Fallback for clients that can't set headers"),
+  chunkSize: z.number().describe("Largest chunk, in bytes"),
+  contentType: z.enum(ATTACHMENT_CONTENT_TYPES),
+  size: z.number().describe("Send exactly this many bytes in total"),
+  expiresAt: iso,
+  key: z.string(),
+  commentId: z.string().nullable(),
+  filename: z.string(),
 });
 
 /** Dates to ISO strings, as JSON would carry them. */
@@ -399,6 +441,7 @@ export function toTimelineOut(entry: TimelineEntry) {
         kind: entry.kind,
         actor: entry.actor,
         actorKind: entry.actorKind,
+        via: entry.via,
         data: entry.data,
       };
 }
@@ -629,7 +672,57 @@ export function timelineMarkdown(entries: TimelineEntry[]): string {
     .map((entry) =>
       entry.type === "comment"
         ? `- ${when(entry.at)} ${entry.comment.kind} by ${entry.comment.author}${entry.comment.workRef ? ` on ${entry.comment.workRef}` : ""}: ${entry.comment.body}`
-        : `- ${when(entry.at)} ${entry.actor} ${entry.kind} ${JSON.stringify(entry.data)}`,
+        : `- ${when(entry.at)} ${entry.actor}${entry.via ? ` via ${entry.via}` : ""} ${entry.kind} ${JSON.stringify(entry.data)}`,
     )
     .join("\n");
+}
+
+/**
+ * How to embed an attachment: an image renders inline, and a video link
+ * renders as an inline player in the web app.
+ */
+export function attachmentMarkdown(
+  attachment: Pick<AttachmentView, "filename" | "kind" | "url">,
+): string {
+  const label = attachment.filename.replace(/[[\]\\]/g, "");
+  return attachment.kind === "image"
+    ? `![${label}](${attachment.url})`
+    : `[${label}](${attachment.url})`;
+}
+
+export function toAttachmentOut(attachment: AttachmentView & { key: string }) {
+  return {
+    id: attachment.id,
+    key: attachment.key,
+    commentId: attachment.commentId,
+    filename: attachment.filename,
+    contentType: attachment.contentType,
+    kind: attachment.kind,
+    size: attachment.size,
+    url: attachment.url,
+    markdown: attachmentMarkdown(attachment),
+  };
+}
+
+export function toUploadOut(
+  grant: UploadGrant,
+  endpoint: string,
+  header: string,
+  param: string,
+) {
+  const withToken = new URL(endpoint);
+  withToken.searchParams.set(param, grant.token);
+  return {
+    method: "PUT" as const,
+    url: endpoint,
+    header: { name: header, value: grant.token },
+    urlWithToken: withToken.toString(),
+    chunkSize: grant.chunkSize,
+    contentType: grant.contentType,
+    size: grant.size,
+    expiresAt: grant.expiresAt,
+    key: grant.key,
+    commentId: grant.commentId,
+    filename: grant.filename,
+  };
 }

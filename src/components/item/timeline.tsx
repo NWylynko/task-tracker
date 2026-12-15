@@ -141,6 +141,7 @@ export async function Timeline({
                 <span className="font-medium text-foreground">
                   {entry.actor}
                 </span>{" "}
+                {entry.via ? <>via {entry.via} </> : null}
                 {describeActivity(entry.kind, entry.data)} ·{" "}
                 <RelativeTime date={entry.at} />
               </p>

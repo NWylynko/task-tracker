@@ -995,6 +995,8 @@ export type TimelineEntry =
       kind: string;
       actor: string;
       actorKind: ActorKind;
+      /** The connection an agent acted through, when it isn't its name. */
+      via: string | null;
       data: Record<string, unknown>;
     };
 
@@ -1054,8 +1056,20 @@ export async function getTimeline(
           .limit(limit + 1);
   const activityRows = include.has("activity")
     ? await tx
-        .select()
+        .select({
+          id: activity.id,
+          createdAt: activity.createdAt,
+          kind: activity.kind,
+          actorName: activity.actorName,
+          actorKind: activity.actorKind,
+          connectionName: agentConnections.name,
+          data: activity.data,
+        })
         .from(activity)
+        .leftJoin(
+          agentConnections,
+          eq(agentConnections.id, activity.actorConnectionId),
+        )
         .where(
           and(
             eq(activity.itemId, item.id),
@@ -1078,6 +1092,10 @@ export async function getTimeline(
       kind: entry.kind,
       actor: entry.actorName,
       actorKind: entry.actorKind,
+      via:
+        entry.connectionName && entry.connectionName !== entry.actorName
+          ? entry.connectionName
+          : null,
       data: entry.data,
     })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());

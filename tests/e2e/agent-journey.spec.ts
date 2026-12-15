@@ -178,7 +178,7 @@ test("an agent signs in with a PIN, works a ticket, and the open page follows al
   await expect(work.getByRole("link", { name: `${repo}#8` })).toBeVisible();
   await expect(work).toContainText(`Stacked on ${repo}#7`);
   await expect(page.getByRole("list", { name: "History" })).toContainText(
-    `builder recorded ${repo}#8 stacked on ${repo}#7`,
+    `builder via journey-bot recorded ${repo}#8 stacked on ${repo}#7`,
   );
 
   await client.close();

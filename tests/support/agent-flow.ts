@@ -20,7 +20,7 @@ export const ORIGIN = "http://tracker.test";
 export const RESOURCE = `${ORIGIN}/mcp`;
 
 type Handler = (request: Request) => Promise<Response> | Response;
-type Routes = Partial<Record<"GET" | "POST" | "DELETE", Handler>>;
+type Routes = Partial<Record<"GET" | "POST" | "PUT" | "DELETE", Handler>>;
 
 /** Sends a request to the route handler `next start` would pick. */
 function route(pathname: string): Routes {
@@ -46,7 +46,7 @@ export async function call(
   if (!headers.has("host")) headers.set("host", target.host);
   const request = new Request(target, { ...init, headers });
   const handler = route(new URL(request.url).pathname)[
-    request.method as "GET" | "POST"
+    request.method as "GET" | "POST" | "PUT"
   ];
   if (!handler) throw new Error(`no ${request.method} ${url}`);
   return handler(request);
