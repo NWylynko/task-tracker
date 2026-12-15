@@ -192,15 +192,23 @@ export async function createAttachment(
   const store = requireStore();
   const limits = attachmentLimits();
 
-  // Refuse early, before reading anything, when we already know it's wrong.
-  const item = await findItemId(db(), input.key);
-  if (input.commentId) await loadComment(db(), item.id, input.commentId);
+  // Refuse early, before reading anything, when we already know it's wrong
+  // (and release the caller's stream).
   const declared = normaliseDeclared(input.contentType);
-  if (!UNSPECIFIC.has(declared) && !isAttachmentContentType(declared)) {
-    throw unsupported();
-  }
-  if (input.size !== undefined && input.size > limits.video) {
-    throw tooLarge("video", limits.video);
+  let item: Awaited<ReturnType<typeof findItemId>>;
+  try {
+    item = await findItemId(db(), input.key);
+    if (input.commentId) await loadComment(db(), item.id, input.commentId);
+    if (!UNSPECIFIC.has(declared) && !isAttachmentContentType(declared)) {
+      throw unsupported();
+    }
+    if (input.size !== undefined && input.size > limits.video) {
+      throw tooLarge("video", limits.video);
+    }
+  } catch (error) {
+    if (!(body instanceof Uint8Array))
+      await body.cancel().catch(() => undefined);
+    throw error;
   }
 
   const { head, stream } = await peek(toStream(body), SNIFF_BYTES);
