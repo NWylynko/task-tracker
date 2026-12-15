@@ -9,3 +9,7 @@ export const OWNER_EMAIL = "owner@example.com";
 export const DATABASE_URL =
   process.env.E2E_DATABASE_URL ??
   "postgres://tracker:tracker@localhost:5432/tracker_e2e";
+/** The S3-compatible server (versitygw from docker-compose, or a CI service). */
+export const S3_ENDPOINT =
+  process.env.E2E_S3_ENDPOINT ?? "http://localhost:7070";
+export const S3_BUCKET = "tracker-e2e";

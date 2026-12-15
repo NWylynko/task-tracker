@@ -1,4 +1,5 @@
-# Local development database. `docker compose up -d` then `pnpm db:migrate`.
+# Local development services. `docker compose up -d`, then `pnpm db:migrate`
+# and `pnpm storage:init`.
 services:
   postgres:
     image: postgres:18-alpine
@@ -16,5 +17,28 @@ services:
       timeout: 2s
       retries: 20
 
+  # S3-compatible storage for attachments (versitygw, Apache-2.0), storing
+  # objects as files in a volume. The keys are throwaway dev-only values,
+  # shared with CI and the tests (tests/support/s3.ts); never reuse them.
+  s3:
+    image: versity/versitygw:v1.12.0
+    environment:
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARG: /data
+      VGW_HEALTH: /health
+      ROOT_ACCESS_KEY_ID: tracker-dev-only-access-key
+      ROOT_SECRET_ACCESS_KEY: tracker-dev-only-secret-key
+    ports:
+      - "7070:7070"
+    volumes:
+      - s3:/data
+    healthcheck:
+      test:
+        ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7070/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
 volumes:
   postgres:
+  s3:

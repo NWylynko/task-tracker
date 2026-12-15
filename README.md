@@ -352,18 +352,27 @@ Deleting the PVC deletes the files, so keep a backup until you're sure.
   The policy allows inline scripts because pages are prerendered as static
   shells that can't carry a per-request nonce; React escapes content and
   markdown is rendered without raw HTML.
+- **Attachments:** only PNG, JPEG, GIF, WebP, MP4 and WebM, recognised from
+  the file's bytes (the declared type must agree), with size limits enforced
+  while the upload streams. Files are streamed by the app to the signed-in
+  owner only, never through presigned or public URLs, with their stored
+  type, `nosniff`, `Content-Disposition: inline` and a sandboxing Content
+  Security Policy, so a file opened on its own can't run script in the
+  tracker's origin.
 - **The repository** is public and holds no secrets; gitleaks scans every
-  push.
+  push. The S3 keys in docker-compose, CI and the tests are throwaway
+  dev-only values for a local server.
 
 ## Local development
 
 Requirements: Node 24, pnpm (via `corepack enable`), Docker.
 
 ```sh
-docker compose up -d                 # Postgres 18 on localhost:5432
+docker compose up -d                 # Postgres 18 on :5432, S3 (versitygw) on :7070
 cp .env.example .env.local           # AUTH_DEV_BYPASS=true skips Cloudflare Access
 pnpm install
 pnpm db:migrate
+pnpm storage:init                    # creates the attachments bucket
 pnpm db:seed                         # optional: a demo project to click around in
 pnpm dev                             # http://localhost:3000
 ```
@@ -374,10 +383,12 @@ Checks:
 
 ```sh
 pnpm lint && pnpm typecheck && pnpm format:check
-pnpm test                            # unit + integration (starts Postgres via Testcontainers,
-                                     # or set TEST_DATABASE_URL)
+pnpm test                            # unit + integration (starts Postgres and versitygw via
+                                     # Testcontainers, or set TEST_DATABASE_URL and
+                                     # TEST_S3_ENDPOINT)
 pnpm exec playwright install chromium
 pnpm build && pnpm test:e2e          # browser tests against the production build
+                                     # (needs docker compose's Postgres and S3)
 ```
 
 The end-to-end tests reset a database named `tracker_e2e` on the local

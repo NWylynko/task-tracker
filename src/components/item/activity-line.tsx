@@ -250,6 +250,23 @@ export function describeActivity(
         </>
       );
     }
+    case "attachment_added":
+      return (
+        <>
+          attached{" "}
+          <a
+            href={`/attachments/${str(data.id)}`}
+            className="text-foreground hover:underline"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {str(data.filename)}
+          </a>
+          {data.commentId ? " to a comment" : ""}
+        </>
+      );
+    case "attachment_removed":
+      return <>removed the attachment {str(data.filename)}</>;
     default:
       return kind.replaceAll("_", " ");
   }

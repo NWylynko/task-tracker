@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  ATTACHMENT_CSP,
+  ATTACHMENT_SOURCE,
   COOP_SOURCE,
   contentSecurityPolicy,
   securityHeaders,
@@ -53,5 +55,19 @@ describe("security headers", () => {
     expect(pattern.test("/APP-42")).toBe(true);
     expect(pattern.test("/connect")).toBe(false);
     expect(pattern.test("/api/auth/oauth2/authorize")).toBe(false);
+  });
+
+  it("plays video and audio only from the app itself", () => {
+    const policy = directives(contentSecurityPolicy(false));
+    expect(policy.get("media-src")).toEqual(["'self'"]);
+  });
+
+  it("sandboxes attachments opened on their own", () => {
+    const policy = directives(ATTACHMENT_CSP);
+    expect(policy.get("default-src")).toEqual(["'none'"]);
+    expect(policy.has("sandbox")).toBe(true);
+    expect(policy.has("script-src")).toBe(false);
+    expect(policy.get("frame-ancestors")).toEqual(["'none'"]);
+    expect(ATTACHMENT_SOURCE).toBe("/attachments/:path*");
   });
 });

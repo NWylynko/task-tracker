@@ -13,7 +13,8 @@ export type DomainErrorCode =
   | "not_claimed"
   | "questions_open"
   | "revision_mismatch"
-  | "forbidden";
+  | "forbidden"
+  | "unavailable";
 
 export class DomainError extends Error {
   readonly code: DomainErrorCode;
