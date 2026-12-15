@@ -26,3 +26,32 @@ test("answering a question from a phone", async ({ page }) => {
   await question.getByRole("button", { name: "Answer" }).click();
   await expect(question).toBeHidden();
 });
+
+test("attaching from a phone", async ({ page }) => {
+  const key = uniqueKey();
+  await createProject(page, key, `Phone ${key}`);
+  const itemKey = await createItem(page, "Photo from my phone");
+  await page.goto(`/${itemKey}`);
+  const attach = page.getByRole("button", { name: "Attach" });
+  await attach.scrollIntoViewIfNeeded();
+  await expect(attach).toBeInViewport();
+  // The picker offers photos and videos (the camera roll), not just files.
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    attach.click(),
+  ]);
+  expect(chooser.isMultiple()).toBe(true);
+  await chooser.setFiles({
+    name: "photo.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await expect(page.getByRole("textbox", { name: "Comment" })).toHaveValue(
+    /!\[photo\.png\]\(\/attachments\//,
+  );
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+});

@@ -21,9 +21,11 @@ export function DescriptionEditor({
 }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(source);
+  const [uploading, setUploading] = useState(false);
   const { pending, run } = useAction();
 
   async function save() {
+    if (uploading) return;
     if (value === source) {
       setEditing(false);
       return;
@@ -54,6 +56,8 @@ export function DescriptionEditor({
           rows={14}
           autoFocus
           placeholder="Describe the problem or the work. Markdown supported."
+          attachments
+          onUploadingChange={setUploading}
         />
         <div className="flex justify-end gap-2">
           <Button
@@ -66,7 +70,11 @@ export function DescriptionEditor({
           >
             Cancel
           </Button>
-          <Button size="sm" onClick={() => void save()} disabled={pending}>
+          <Button
+            size="sm"
+            onClick={() => void save()}
+            disabled={pending || uploading}
+          >
             Save
           </Button>
         </div>

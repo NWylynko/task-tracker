@@ -4,7 +4,15 @@ import remarkGfm from "remark-gfm";
 import { createHighlighter, type Highlighter } from "shiki";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { markdownComponents } from "@/components/markdown-components";
-import { remarkItemKeys } from "@/lib/markdown";
+import type { AttachmentKind } from "@/lib/attachment-types";
+import {
+  attachmentIdsIn,
+  kindFromName,
+  remarkAttachments,
+  remarkItemKeys,
+} from "@/lib/markdown";
+import { db } from "@/server/db/client";
+import { attachmentKinds } from "@/server/domain/attachments";
 import { cn } from "@/lib/utils";
 
 /**
@@ -26,6 +34,7 @@ function getHighlighter(): Promise<Highlighter> {
 /**
  * Renders markdown on the server with syntax highlighting. Raw HTML in the
  * source is never rendered (react-markdown escapes it by default).
+ * `![name](/attachments/<id>)` renders as the stored image or video.
  */
 export async function Markdown({
   source,
@@ -35,11 +44,25 @@ export async function Markdown({
   className?: string;
 }) {
   if (source.trim() === "") return null;
-  const shiki = await getHighlighter();
+  const ids = attachmentIdsIn(source);
+  const [shiki, kinds] = await Promise.all([
+    getHighlighter(),
+    ids.length > 0
+      ? attachmentKinds(db(), ids)
+      : Promise.resolve(new Map<string, AttachmentKind>()),
+  ]);
+  // Stored attachments know their type; an unknown id (deleted, or from
+  // another tracker) falls back to the name.
+  const kindOf = (id: string, alt: string) =>
+    kinds.get(id) ?? kindFromName(alt);
   return (
     <div className={cn("markdown", className)}>
       <MarkdownAsync
-        remarkPlugins={[remarkGfm, remarkItemKeys]}
+        remarkPlugins={[
+          remarkGfm,
+          remarkItemKeys,
+          [remarkAttachments, { kindOf }],
+        ]}
         rehypePlugins={[
           [
             rehypeShikiFromHighlighter,
