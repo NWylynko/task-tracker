@@ -13,11 +13,7 @@ import {
 import { z } from "zod";
 import { db } from "@/server/db/client";
 import { itemKeySchema, projectKeySchema } from "@/server/domain/inputs";
-import {
-  getItemDetail,
-  getTimeline,
-  listProjects,
-} from "@/server/domain/queries";
+import { getItemDetail, listProjects } from "@/server/domain/queries";
 import { logger } from "@/server/logger";
 import {
   readGuide,
@@ -25,7 +21,7 @@ import {
   SKILL_NAME,
   SKILL_VERSION,
 } from "./guide";
-import { registerTools, type Connection } from "./tools";
+import { itemExtras, registerTools, type Connection } from "./tools";
 import { itemMarkdown, projectLine } from "./views";
 
 /**
@@ -126,19 +122,13 @@ export async function createTrackerServer(connection: Connection) {
         connectionName: connection.name,
       };
       const detail = await getItemDetail(db(), key, actor);
-      const { entries } = await getTimeline(db(), key, {
-        include: ["comments"],
-        limit: 10,
-      });
-      const discussion = entries.flatMap((entry) =>
-        entry.type === "comment" ? [entry.comment] : [],
-      );
+      const { discussion, attachments } = await itemExtras(detail.key);
       return {
         contents: [
           {
             uri: uri.href,
             mimeType: "text/markdown",
-            text: itemMarkdown(detail, discussion),
+            text: itemMarkdown(detail, discussion, attachments),
           },
         ],
       };

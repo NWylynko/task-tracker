@@ -336,6 +336,46 @@ export async function findAttachment(
   return row ?? null;
 }
 
+/**
+ * An attachment for an agent to look at (TT-29): its details, with its
+ * item's key, and the bytes of an image up to `maxImageBytes`. Videos and
+ * larger images come back without bytes, so nothing big is read. Takes the
+ * id or the `/attachments/<id>` path from an embed.
+ */
+export async function readAttachment(
+  rawId: string,
+  { maxImageBytes }: { maxImageBytes: number },
+): Promise<{
+  attachment: AttachmentView & { key: string };
+  bytes: Uint8Array | null;
+}> {
+  const store = requireStore();
+  const id = rawId.trim().replace(/^.*\/attachments\//, "");
+  const row = await findAttachment(db(), id);
+  if (!row) {
+    throw notFound(
+      "Attachment",
+      "Use an id from get_item's attachments, or the /attachments/<id> path of an embed.",
+    );
+  }
+  const item = await itemKeyById(db(), row.itemId);
+  const attachment = { ...view(row), key: item.key };
+  if (attachment.kind !== "image" || row.size > maxImageBytes) {
+    return { attachment, bytes: null };
+  }
+  const stream = await store.get(row.storageKey);
+  if (!stream) {
+    throw new Error(`attachment ${row.id} has no stored object`);
+  }
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  if (bytes.length !== row.size) {
+    throw new Error(
+      `attachment ${row.id} is stored as ${String(bytes.length)} bytes, not ${String(row.size)}`,
+    );
+  }
+  return { attachment, bytes };
+}
+
 /** Removes an attachment and its stored bytes. Only the owner may. */
 export async function deleteAttachment(
   actor: Actor,
