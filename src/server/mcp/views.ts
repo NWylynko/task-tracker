@@ -28,7 +28,7 @@ import {
   type WorkRecordView,
 } from "@/server/domain/queries";
 import type { StackNode } from "@/server/domain/work";
-import type { AttachmentView } from "@/server/domain/attachments";
+import { formatSize, type AttachmentView } from "@/server/domain/attachments";
 import type { UploadGrant } from "@/server/domain/attachment-uploads";
 import { ATTACHMENT_CONTENT_TYPES } from "@/lib/attachment-types";
 
@@ -165,6 +165,20 @@ export const itemStateOut = itemOut.extend({
   allowedMoves: z.array(allowedMoveOut),
 });
 
+const itemAttachmentOut = z.object({
+  id: z.string().describe("Pass to get_attachment to see it"),
+  commentId: z
+    .string()
+    .nullable()
+    .describe("The discussion comment it is attached to, if any"),
+  filename: z.string(),
+  contentType: z.enum(ATTACHMENT_CONTENT_TYPES),
+  kind: z.enum(["image", "video"]),
+  size: z.number().describe("Bytes"),
+  uploadedBy: z.string(),
+  createdAt: iso,
+});
+
 export const itemDetailOut = itemStateOut.extend({
   description: z.string(),
   createdBy: z.string(),
@@ -178,6 +192,11 @@ export const itemDetailOut = itemStateOut.extend({
   latestProgress: commentOut.nullable(),
   progressCount: z.number(),
   recentDiscussion: z.array(commentOut),
+  attachments: z
+    .array(itemAttachmentOut)
+    .describe(
+      "Every image and video on the item or its comments, oldest first",
+    ),
 });
 
 export const projectOut = z.object({
@@ -238,6 +257,14 @@ export const attachmentOut = z.object({
   markdown: z
     .string()
     .describe("Paste into a comment, progress update or description"),
+});
+
+export const attachmentReadOut = attachmentOut.extend({
+  shown: z.boolean().describe("Whether the image is in this result's content"),
+  note: z
+    .string()
+    .nullable()
+    .describe("Why it isn't shown (videos, images over the inline limit)"),
 });
 
 export const uploadOut = z.object({
@@ -401,7 +428,24 @@ export function toItemStateOut(item: ItemDetail) {
   };
 }
 
-export function toItemDetailOut(item: ItemDetail, discussion: CommentView[]) {
+function toItemAttachmentOut(attachment: AttachmentView) {
+  return {
+    id: attachment.id,
+    commentId: attachment.commentId,
+    filename: attachment.filename,
+    contentType: attachment.contentType,
+    kind: attachment.kind,
+    size: attachment.size,
+    uploadedBy: attachment.uploadedBy.name,
+    createdAt: attachment.createdAt,
+  };
+}
+
+export function toItemDetailOut(
+  item: ItemDetail,
+  discussion: CommentView[],
+  attachments: AttachmentView[],
+) {
   return {
     ...toItemStateOut(item),
     description: item.description,
@@ -416,6 +460,7 @@ export function toItemDetailOut(item: ItemDetail, discussion: CommentView[]) {
     latestProgress: item.latestProgress && toCommentOut(item.latestProgress),
     progressCount: item.progressCount,
     recentDiscussion: discussion.map(toCommentOut),
+    attachments: attachments.map(toItemAttachmentOut),
   };
 }
 
@@ -536,7 +581,8 @@ export function itemStateMarkdown(item: ItemDetail): string {
 /** The whole ticket as markdown (get_item, tracker://items/{key}). */
 export function itemMarkdown(
   item: ItemDetail,
-  discussion: CommentView[] = [],
+  discussion: CommentView[],
+  attachments: AttachmentView[],
 ): string {
   const out: string[] = [
     `# ${item.key}: ${item.title}`,
@@ -655,6 +701,20 @@ export function itemMarkdown(
   if (discussion.length > 0) {
     out.push("", "## Recent discussion");
     for (const comment of discussion) out.push("", commentText(comment));
+  }
+
+  if (attachments.length > 0) {
+    out.push(
+      "",
+      "## Attachments",
+      "",
+      "See one with get_attachment and its id.",
+    );
+    for (const a of attachments) {
+      out.push(
+        `- \`${a.id}\` ${a.filename} (${a.contentType}, ${formatSize(a.size)})${a.commentId ? ` on comment ${a.commentId}` : ""}, by ${a.uploadedBy.name}`,
+      );
+    }
   }
 
   out.push("", "## Allowed moves", movesText(item));

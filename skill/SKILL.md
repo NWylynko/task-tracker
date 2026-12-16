@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.5.0
+version: 1.6.0
 ---
 
 # Working in the task tracker
@@ -217,8 +217,15 @@ PDF) can be attached.
 Both return `markdown` (`![name](/attachments/<id>)` for images, a link for
 videos). Paste it into a `post_progress` update, an `add_comment` comment
 or the description to show the file there; attachments also appear in the
-ticket's history. You can't download attachments back: they are served only
-to the owner.
+ticket's history.
+
+**Seeing attachments.** `get_item` lists every attachment on the ticket and
+its comments under `attachments` (id, filename, type, size and the comment
+it is on). To look at one, call `get_attachment` with its id (or the
+`/attachments/<id>` path from an embed): images up to 3.75 MB come back as
+an image you can see. Videos, and images over that limit, come back as their
+details only, with a note saying why. The `/attachments/<id>` URLs
+themselves are served only to the owner's browser; don't try to fetch them.
 
 ## 10. Holds
 
@@ -270,6 +277,8 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.6.0**: see attachments over MCP. `get_item` lists them, and
+  `get_attachment` returns an image for you to look at (section 9).
 - **1.5.0**: a merged blocker no longer blocks. Once it is in `in_review`
   or later with every work record `merged`, the tickets it blocks show up in
   `find_work` without waiting for `live` (section 5).

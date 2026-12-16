@@ -13,7 +13,12 @@ import {
   createUpload,
   createUploadInput,
 } from "@/server/domain/attachment-uploads";
-import { createAttachment } from "@/server/domain/attachments";
+import {
+  createAttachment,
+  formatSize,
+  listAttachments,
+  readAttachment,
+} from "@/server/domain/attachments";
 import { addComment, postProgress } from "@/server/domain/comments";
 import { DomainError } from "@/server/domain/errors";
 import {
@@ -79,6 +84,7 @@ import { UPLOAD_PARAM } from "./upload";
 import { uploadLoop } from "@/lib/upload-loop";
 import {
   attachmentOut,
+  attachmentReadOut,
   toAttachmentOut,
   toUploadOut,
   uploadOut,
@@ -113,6 +119,13 @@ export const ATTACH_FILE_MAX_BYTES = Math.floor(
   ((DEFAULT_MAX_REQUEST_BODY_SIZE - ENVELOPE_BYTES) / 4) * 3,
 );
 const ATTACH_FILE_MAX = formatBytes(ATTACH_FILE_MAX_BYTES);
+
+/**
+ * The largest image get_attachment returns inline: 3.75 MiB, which is
+ * 5 MiB once base64-encoded, the most a Claude model takes per image.
+ * Larger images (and all videos) come back as details only.
+ */
+export const INLINE_IMAGE_MAX_BYTES = 3.75 * 1024 * 1024;
 
 const EMBED_NOTE =
   " To show a screenshot or recording, attach it first (attach_file or create_upload) and paste the `markdown` it returns into the body.";
@@ -175,6 +188,7 @@ export const TOOL_NAMES = [
   "add_comment",
   "attach_file",
   "create_upload",
+  "get_attachment",
   "manage_project",
   "manage_labels",
 ] as const;
@@ -206,7 +220,12 @@ const WRITE = {
 } as const;
 const UPSERT = { ...WRITE, idempotentHint: true } as const;
 
-type Result = { text: string; data: unknown };
+type Result = {
+  text: string;
+  data: unknown;
+  /** An image to show the model, after the text. */
+  image?: { data: string; mimeType: string };
+};
 
 /** A refusal or failure as an MCP tool error the agent can act on. */
 function errorResult(name: string, error: unknown) {
@@ -282,6 +301,15 @@ export function structuredOutput(
   return kept;
 }
 
+/** What get_item, claim_item and the item resource show besides the item. */
+export async function itemExtras(key: string) {
+  const [discussion, attachments] = await Promise.all([
+    discussionOf(key),
+    listAttachments(db(), key),
+  ]);
+  return { discussion, attachments };
+}
+
 async function discussionOf(key: string): Promise<CommentView[]> {
   const { entries } = await getTimeline(db(), key, {
     include: ["comments"],
@@ -323,9 +351,12 @@ export function registerTools(server: McpServer, connection: Connection) {
       // The SDK has validated `args` against `input` already.
       (async (args: z.output<I>) => {
         try {
-          const { text, data } = await run(args);
+          const { text, data, image } = await run(args);
           return {
-            content: [{ type: "text" as const, text }],
+            content: [
+              { type: "text" as const, text },
+              ...(image ? [{ type: "image" as const, ...image }] : []),
+            ],
             structuredContent: structuredOutput(name, config.output, data),
           };
         } catch (error) {
@@ -429,6 +460,9 @@ export function registerTools(server: McpServer, connection: Connection) {
           .slice(0, 20)
           .map((item) => getItemDetail(db(), item.key, actor)),
       );
+      const attachments = await Promise.all(
+        details.map((detail) => listAttachments(db(), detail.key)),
+      );
       const text =
         details.length === 0
           ? `Nothing is claimed by ${actor.name}. Use find_work to pick something up.`
@@ -450,7 +484,9 @@ export function registerTools(server: McpServer, connection: Connection) {
         text,
         data: {
           agent: actor.name,
-          items: details.map((detail) => toItemDetailOut(detail, [])),
+          items: details.map((detail, index) =>
+            toItemDetailOut(detail, [], attachments[index] ?? []),
+          ),
         },
       };
     },
@@ -503,17 +539,17 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Get an item",
       description:
-        "The full ticket: fields, description, parent and sub-items, relations, questions, work records with their stacks, claim (with a stale flag), hold, latest progress, recent discussion, and allowedMoves (every stage, ok or why not).",
+        "The full ticket: fields, description, parent and sub-items, relations, questions, work records with their stacks, claim (with a stale flag), hold, latest progress, recent discussion, attachments (ids to pass to get_attachment), and allowedMoves (every stage, ok or why not).",
       input: z.object({ key: itemKeySchema }),
       output: itemDetailOut,
       annotations: READ,
     },
     async ({ key }) => {
       const detail = await getItemDetail(db(), key, actorFor(undefined));
-      const discussion = await discussionOf(detail.key);
+      const { discussion, attachments } = await itemExtras(detail.key);
       return {
-        text: itemMarkdown(detail, discussion),
-        data: toItemDetailOut(detail, discussion),
+        text: itemMarkdown(detail, discussion, attachments),
+        data: toItemDetailOut(detail, discussion, attachments),
       };
     },
   );
@@ -861,14 +897,14 @@ export function registerTools(server: McpServer, connection: Connection) {
       const actor = actorFor(args.agent);
       const result = await claimItem(actor, args);
       const detail = await getItemDetail(db(), result.key, actor);
-      const discussion = await discussionOf(result.key);
+      const { discussion, attachments } = await itemExtras(result.key);
       const head = result.alreadyClaimed
         ? `${result.key} was already claimed by you.`
         : `Claimed ${result.key} as ${actor.name}${result.started ? " and moved it to in_progress" : ""}.`;
       return {
-        text: `${head}\n\n${itemMarkdown(detail, discussion)}`,
+        text: `${head}\n\n${itemMarkdown(detail, discussion, attachments)}`,
         data: {
-          ...toItemDetailOut(detail, discussion),
+          ...toItemDetailOut(detail, discussion, attachments),
           alreadyClaimed: result.alreadyClaimed,
           started: result.started,
         },
@@ -1134,6 +1170,47 @@ export function registerTools(server: McpServer, connection: Connection) {
           "Each chunk answers `{done: false, nextOffset}`; the last answers `{done: true, ..., markdown}`. If a chunk fails, read the JSON error: most failures end the upload, so call create_upload again and start over. If you can't set headers, use `urlWithToken` (plus `&offset=`) instead of the X-Upload-Token header.",
         ].join("\n"),
         data: out,
+      };
+    },
+  );
+
+  tool(
+    "get_attachment",
+    {
+      title: "See an attachment",
+      description: `See a screenshot or recording on a ticket, by its id (from get_item's attachments, or the /attachments/<id> path in an embed). Images up to ${formatSize(INLINE_IMAGE_MAX_BYTES)} come back as image content you can look at; videos and larger images come back as details only (filename, type, size), with a note saying why.`,
+      input: z.object({
+        id: z
+          .string()
+          .max(200)
+          .describe("The attachment's id, or its /attachments/<id> path"),
+      }),
+      output: attachmentReadOut,
+      annotations: READ,
+    },
+    async ({ id }) => {
+      const { attachment, bytes } = await readAttachment(id, {
+        maxImageBytes: INLINE_IMAGE_MAX_BYTES,
+      });
+      const out = toAttachmentOut(attachment);
+      const about = `${out.filename} (${out.contentType}, ${formatSize(out.size)}) on ${out.key}${out.commentId ? `, comment ${out.commentId}` : ""}`;
+      if (bytes) {
+        return {
+          text: `${about}:`,
+          data: { ...out, shown: true, note: null },
+          image: {
+            data: Buffer.from(bytes).toString("base64"),
+            mimeType: out.contentType,
+          },
+        };
+      }
+      const note =
+        out.kind === "video"
+          ? "Videos can't be shown inline; only its details are returned. Ask the owner to watch it in the web app if you need to know what it shows."
+          : `This image is too large to show inline (over the ${formatSize(INLINE_IMAGE_MAX_BYTES)} limit); only its details are returned.`;
+      return {
+        text: `${about}. ${note}`,
+        data: { ...out, shown: false, note },
       };
     },
   );

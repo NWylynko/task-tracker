@@ -19,7 +19,10 @@ import { db } from "@/server/db/client";
 import { attachmentUploads, attachments } from "@/server/db/schema";
 import { listAttachments } from "@/server/domain/attachments";
 import { resetEnvCache } from "@/server/env";
-import { ATTACH_FILE_MAX_BYTES } from "@/server/mcp/tools";
+import {
+  ATTACH_FILE_MAX_BYTES,
+  INLINE_IMAGE_MAX_BYTES,
+} from "@/server/mcp/tools";
 import { objectStore } from "@/server/storage/object-store";
 import { cancelUpload, openUploads } from "@/server/storage/upload-sessions";
 import { RESOURCE, call, connectAgent } from "../support/agent-flow";
@@ -29,7 +32,8 @@ import { DEV_S3 } from "../support/s3";
 /**
  * TT-13: agents attach screenshots and recordings over MCP, with
  * attach_file (base64) and create_upload + chunked PUT /mcp (upload
- * token, fed into the upload sessions TT-12 added).
+ * token, fed into the upload sessions TT-12 added). TT-29: they read them
+ * back with get_attachment, and get_item lists them.
  */
 
 setupTestDatabase();
@@ -94,7 +98,7 @@ function chunked(bytes: Uint8Array, chunk = 64 * 1024) {
 
 type ToolResult = {
   isError?: boolean;
-  content: { type: string; text?: string }[];
+  content: { type: string; text?: string; data?: string; mimeType?: string }[];
   structuredContent?: Record<string, unknown>;
 };
 
@@ -814,6 +818,153 @@ describe("the /mcp route", () => {
   });
 });
 
+describe("get_attachment", () => {
+  afterEach(closeSessions);
+
+  it("returns an image as image content with identical bytes and type", async () => {
+    const png = file("png", 5_000);
+    const attached = await ok(alice, "attach_file", {
+      key: itemKey,
+      filename: "board.png",
+      data: base64(png),
+    });
+    const id = String(attached.id);
+
+    const result = await tool(bob, "get_attachment", { id });
+    expect(result.isError).toBeFalsy();
+    const images = result.content.filter((part) => part.type === "image");
+    expect(images).toEqual([
+      { type: "image", data: base64(png), mimeType: "image/png" },
+    ]);
+    expect(Buffer.from(images[0]?.data ?? "", "base64").equals(png)).toBe(true);
+    expect(result.structuredContent).toEqual({
+      id,
+      key: itemKey,
+      commentId: null,
+      filename: "board.png",
+      contentType: "image/png",
+      kind: "image",
+      size: 5_000,
+      url: `/attachments/${id}`,
+      markdown: `![board.png](/attachments/${id})`,
+      shown: true,
+      note: null,
+    });
+    expect(text(result)).toContain("board.png");
+
+    // The path from an embed works too, as agents find it in markdown.
+    const byPath = await tool(bob, "get_attachment", {
+      id: `/attachments/${id}`,
+    });
+    expect(byPath.content.find((part) => part.type === "image")?.data).toBe(
+      base64(png),
+    );
+  });
+
+  it("lists every attachment on get_item, including comments'", async () => {
+    const comment = await ok(alice, "add_comment", {
+      key: itemKey,
+      body: "Here:",
+    });
+    const onComment = await ok(alice, "attach_file", {
+      key: itemKey,
+      commentId: comment.id,
+      filename: "here.png",
+      data: base64(file("png", 1_234)),
+    });
+
+    const result = await tool(bob, "get_item", { key: itemKey });
+    const listed = (
+      result.structuredContent?.attachments as Record<string, unknown>[]
+    ).find((a) => a.id === onComment.id);
+    expect(listed).toEqual({
+      id: onComment.id,
+      commentId: comment.id,
+      filename: "here.png",
+      contentType: "image/png",
+      kind: "image",
+      size: 1_234,
+      uploadedBy: "bot-alice",
+      createdAt: expect.any(String) as unknown,
+    });
+    expect(text(result)).toContain("## Attachments");
+    expect(text(result)).toContain(
+      `- \`${String(onComment.id)}\` here.png (image/png, 1 KB) on comment ${String(comment.id)}`,
+    );
+    expect(text(result)).toContain("get_attachment");
+  });
+
+  it("describes a video without streaming it", async () => {
+    const video = file("mp4", 300_000);
+    const upload = await createUpload(alice, {
+      filename: "flow.mp4",
+      contentType: "video/mp4",
+      size: video.length,
+    });
+    const done = (await sendFile(upload, video)).at(-1)?.json ?? {};
+    const result = await tool(bob, "get_attachment", { id: done.id });
+    expect(result.isError).toBeFalsy();
+    expect(result.content.map((part) => part.type)).toEqual(["text"]);
+    expect(result.structuredContent).toMatchObject({
+      id: done.id,
+      kind: "video",
+      contentType: "video/mp4",
+      filename: "flow.mp4",
+      size: video.length,
+      shown: false,
+    });
+    expect(text(result)).toMatch(/flow\.mp4.*video\/mp4.*293 KB/);
+    expect(text(result)).toMatch(/Videos can't be shown inline/);
+  });
+
+  it("describes an image over the inline cap instead of returning it", async () => {
+    expect(INLINE_IMAGE_MAX_BYTES).toBe(3_932_160);
+    const big = file("png", INLINE_IMAGE_MAX_BYTES + 1);
+    const upload = await createUpload(alice, {
+      filename: "huge.png",
+      contentType: "image/png",
+      size: big.length,
+    });
+    const done = (await sendFile(upload, big)).at(-1)?.json ?? {};
+    const result = await tool(bob, "get_attachment", { id: done.id });
+    expect(result.content.map((part) => part.type)).toEqual(["text"]);
+    expect(result.structuredContent).toMatchObject({
+      id: done.id,
+      kind: "image",
+      size: big.length,
+      shown: false,
+    });
+    expect(text(result)).toMatch(/too large to show inline/);
+    expect(text(result)).toMatch(/3\.8 MB limit/);
+
+    // Exactly at the cap is shown.
+    const largest = file("png", INLINE_IMAGE_MAX_BYTES);
+    const atCap = await createUpload(alice, {
+      filename: "largest.png",
+      contentType: "image/png",
+      size: largest.length,
+    });
+    const stored = (await sendFile(atCap, largest)).at(-1)?.json ?? {};
+    const shown = await tool(bob, "get_attachment", { id: stored.id });
+    expect(shown.content.find((part) => part.type === "image")?.data).toBe(
+      base64(largest),
+    );
+  });
+
+  it("says when there is no such attachment", async () => {
+    for (const id of [
+      "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+      "not-an-id",
+      "/attachments/nope",
+    ]) {
+      const result = await tool(bob, "get_attachment", { id });
+      expect(result.isError, id).toBe(true);
+      expect(text(result)).toMatch(/Attachment was not found/);
+      expect(text(result)).toContain("(not_found)");
+    }
+  });
+});
+
 describe("with storage off", () => {
   it("refuses both tools", async () => {
     const png = file("png", 1_000);
@@ -836,6 +987,12 @@ describe("with storage off", () => {
       });
       expect(text(create)).toMatch(/turned off/);
       expect(text(create)).toContain("(unavailable)");
+
+      const read = await tool(alice, "get_attachment", {
+        id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+      });
+      expect(text(read)).toMatch(/turned off/);
+      expect(text(read)).toContain("(unavailable)");
     } finally {
       setEnv(S3_ENV);
     }
