@@ -1279,10 +1279,12 @@ export async function inProgressItems(tx: Executor): Promise<{
     .where(inProgressWhere)
     .orderBy(desc(items.updatedAt));
   const names = new Map(rows.map((row) => [row.id, row.projectName]));
-  const summaries = (await summarize(tx, rows)).map((item) => ({
-    ...item,
-    projectName: names.get(item.id) ?? item.projectKey,
-  }));
+  const summaries = (await summarize(tx, rows)).map((item) => {
+    const projectName = names.get(item.id);
+    if (projectName === undefined)
+      throw new Error(`inProgressItems: no project name for ${item.key}`);
+    return { ...item, projectName };
+  });
   return {
     groups: IN_PROGRESS_STAGES.map((status) => ({
       status,
