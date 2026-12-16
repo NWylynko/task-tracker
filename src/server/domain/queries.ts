@@ -48,7 +48,12 @@ import { notFound } from "./errors";
 import { itemFiltersSchema, type ItemFilters } from "./inputs";
 import { formatKey, isItemKey, parseItemKey } from "./keys";
 import { parseInput } from "./mutation";
-import { allowedMoves, STAGES, type AllowedMove } from "./pipeline";
+import {
+  allowedMoves,
+  STAGE_BY_STATUS,
+  STAGES,
+  type AllowedMove,
+} from "./pipeline";
 import { workRef } from "./work";
 
 /* ---------------------------------------------------------- blocker rule */
@@ -1243,6 +1248,60 @@ export async function heldItems(
     )
     .orderBy(desc(items.heldAt));
   return summarize(tx, rows);
+}
+
+/** The stages the In progress page shows: work someone is doing or reviewing. */
+export const IN_PROGRESS_STAGES = [
+  "in_progress",
+  "in_pr",
+  "in_review",
+] as const;
+
+const inProgressWhere = and(
+  inArray(items.status, [...IN_PROGRESS_STAGES]),
+  isNull(projects.archivedAt),
+);
+
+export type InProgressItem = ItemSummary & { projectName: string };
+
+/**
+ * TT-24: every ticket in an active stage across all non-archived projects,
+ * grouped by stage, most recently updated first. Held items are included
+ * (the row shows the hold) so nothing being worked silently disappears.
+ */
+export async function inProgressItems(tx: Executor): Promise<{
+  groups: { status: ItemStatus; label: string; items: InProgressItem[] }[];
+}> {
+  const rows = await tx
+    .select({ ...baseItemColumns, projectName: projects.name })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(inProgressWhere)
+    .orderBy(desc(items.updatedAt));
+  const names = new Map(rows.map((row) => [row.id, row.projectName]));
+  const summaries = (await summarize(tx, rows)).map((item) => {
+    const projectName = names.get(item.id);
+    if (projectName === undefined)
+      throw new Error(`inProgressItems: no project name for ${item.key}`);
+    return { ...item, projectName };
+  });
+  return {
+    groups: IN_PROGRESS_STAGES.map((status) => ({
+      status,
+      label: STAGE_BY_STATUS[status].label,
+      items: summaries.filter((item) => item.status === status),
+    })),
+  };
+}
+
+/** How many tickets the In progress page lists, for the sidebar badge. */
+export async function inProgressCount(tx: Executor): Promise<number> {
+  const [row] = await tx
+    .select({ value: count() })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(inProgressWhere);
+  return row?.value ?? 0;
 }
 
 export async function listLabels(tx: Executor) {

@@ -10,6 +10,7 @@ import {
   TypeIcon,
   WorkChipView,
 } from "@/components/item-meta";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { ItemSummary } from "@/server/domain/queries";
 
@@ -19,12 +20,15 @@ const MAX_CHIPS = 3;
 export function ItemRow({
   item,
   showStatus = false,
+  project,
   menu,
   className,
   ...props
 }: {
   item: ItemSummary;
   showStatus?: boolean;
+  /** Cross-project lists (the In progress page) show which project it's in. */
+  project?: { key: string; name: string };
   /** Row actions, shown at the end of the row above the link overlay. */
   menu?: ReactNode;
 } & Omit<ComponentProps<"li">, "children">) {
@@ -67,6 +71,24 @@ export function ItemRow({
             >
               {item.subItems.live}/{item.subItems.total}
             </span>
+          ) : null}
+          {project ? (
+            <Badge
+              variant="outline"
+              className="h-5 max-w-40 px-1.5 font-normal"
+              title={`${project.name} (${project.key})`}
+            >
+              <span className="truncate">{project.name}</span>
+            </Badge>
+          ) : null}
+          {item.hold ? (
+            <Badge
+              variant="outline"
+              className="h-5 px-1.5 font-normal text-muted-foreground"
+              title={item.hold.reason}
+            >
+              {item.hold.kind}
+            </Badge>
           ) : null}
           <QuestionBadge count={item.openQuestions} />
           {item.labels.map((label) => (

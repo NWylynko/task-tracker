@@ -12,6 +12,8 @@ export async function seedProjectWithWork(options: {
   repos: string[];
   title: string;
   prs: number[];
+  /** The first item's stage (default in_pr). */
+  status?: "in_progress" | "in_pr" | "in_review";
   /** External links on the first item (url, optional title). */
   links?: { url: string; title?: string }[];
   /** A second, unclaimed in_progress row (shows the "unclaimed" badge). */
@@ -30,7 +32,12 @@ export async function seedProjectWithWork(options: {
       title: string;
       prs: number[];
     }[] = [
-      { number: 1, status: "in_pr", title: options.title, prs: options.prs },
+      {
+        number: 1,
+        status: options.status ?? "in_pr",
+        title: options.title,
+        prs: options.prs,
+      },
     ];
     if (options.unclaimed) {
       rows.push({ number: 2, status: "in_progress", ...options.unclaimed });

@@ -10,11 +10,13 @@ import {
   triageItem,
   updateItem,
 } from "@/server/domain/items";
-import { createProject } from "@/server/domain/projects";
+import { createProject, updateProject } from "@/server/domain/projects";
 import {
   findWork,
   getItemDetail,
   getTimeline,
+  inProgressCount,
+  inProgressItems,
   listProjects,
   myWork,
   projectBoard,
@@ -619,6 +621,53 @@ describe("work records and stacks", () => {
     expect(view.latestProgress).toMatchObject({ author: "other", body: "hi" });
     expect(view.progressCount).toBe(3);
     expect(view.workRecords[0]?.latestProgress?.body).toBe("hi");
+  });
+});
+
+describe("the In progress page (TT-24)", () => {
+  it("lists active stages across projects, newest first, skipping archived projects", async () => {
+    const first = await project();
+    const second = await project();
+    const archived = await project();
+    const at = async (key: string, status: string) => {
+      const ticket = await item(key, { status: "todo" });
+      if (status !== "todo") await moveItem(owner, { key: ticket, to: status });
+      return ticket;
+    };
+    const reviewA = await at(first, "in_review");
+    const reviewB = await at(second, "in_review");
+    const progress = await at(second, "in_progress");
+    const pr = await at(first, "in_pr");
+    const parked = await at(first, "in_pr");
+    await holdItem(owner, { key: parked, kind: "parked", reason: "later" });
+    for (const status of ["backlog", "triaged", "todo", "live"])
+      await at(first, status);
+    await at(archived, "in_progress");
+    await updateProject({ key: archived, archived: true });
+    // Touch reviewA last so it sorts first in its group.
+    await updateItem(owner, { key: reviewA, title: "Touched last" });
+
+    const mine = new Set([first, second, archived]);
+    const { groups } = await inProgressItems(database.db);
+    const keys = groups.map((group) => ({
+      status: group.status,
+      keys: group.items
+        .filter((entry) => mine.has(entry.projectKey))
+        .map((entry) => entry.key),
+    }));
+    expect(keys).toEqual([
+      { status: "in_progress", keys: [progress] },
+      { status: "in_pr", keys: [parked, pr] },
+      { status: "in_review", keys: [reviewA, reviewB] },
+    ]);
+    const row = groups[2]?.items.find((entry) => entry.key === reviewB);
+    expect(row?.projectName).toBe(`Project ${projectCounter - 1}`);
+    expect(
+      groups[1]?.items.find((entry) => entry.key === parked)?.hold?.kind,
+    ).toBe("parked");
+    expect(await inProgressCount(database.db)).toBe(
+      groups.reduce((sum, group) => sum + group.items.length, 0),
+    );
   });
 });
 
