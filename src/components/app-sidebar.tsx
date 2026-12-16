@@ -1,4 +1,5 @@
 import {
+  ActivityIcon,
   CheckSquareIcon,
   PauseCircleIcon,
   PlusIcon,
@@ -25,7 +26,21 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
-import { listProjects } from "@/server/domain/queries";
+import { inProgressCount, listProjects } from "@/server/domain/queries";
+
+async function InProgressLink() {
+  await getOwner();
+  const total = await inProgressCount(db());
+  return (
+    <NavLink
+      href="/in-progress"
+      icon={<ActivityIcon />}
+      badge={total > 0 ? total : null}
+    >
+      In progress
+    </NavLink>
+  );
+}
 
 async function ProjectLinks() {
   await getOwner();
@@ -74,6 +89,21 @@ export function AppSidebar() {
           </Link>
         </SidebarHeader>
         <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <Suspense
+                  fallback={
+                    <NavLink href="/in-progress" icon={<ActivityIcon />}>
+                      In progress
+                    </NavLink>
+                  }
+                >
+                  <InProgressLink />
+                </Suspense>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
           <SidebarGroup>
             <SidebarGroupLabel>Projects</SidebarGroupLabel>
             <CreateProjectDialog

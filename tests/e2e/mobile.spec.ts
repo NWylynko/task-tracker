@@ -55,3 +55,14 @@ test("attaching from a phone", async ({ page }) => {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 });
+
+test("opening In progress from the phone sidebar", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+  await page.getByRole("link", { name: "In progress" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "In progress" }),
+  ).toBeVisible();
+  // The sheet closes so the page is usable.
+  await expect(page.getByRole("link", { name: "In progress" })).toBeHidden();
+});
