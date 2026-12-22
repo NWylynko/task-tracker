@@ -423,7 +423,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Find work",
       description:
-        "Tickets ready to pick up: in todo, unclaimed, not held, no open questions, not blocked by an unfinished `blocks` relation and without sub-items (their work is in the sub-items, which are listed themselves). Highest priority first, then oldest. Claim one with claim_item before starting.",
+        "Tickets ready to pick up: in todo, unclaimed, not the owner's to do by hand, not held, no open questions, not blocked by an unfinished `blocks` relation and without sub-items (their work is in the sub-items, which are listed themselves). Highest priority first, then oldest. Claim one with claim_item before starting.",
       input: z.object({
         project: projectKeySchema.optional(),
         limit: z.number().int().min(1).max(50).optional(),
@@ -599,7 +599,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Create an item",
       description:
-        "Create a raw issue (backlog, the default) or a ready ticket (triaged). Search first to avoid duplicates. Can set a parent (to make a sub-item) and labels; link related items afterwards with link_items.",
+        "Create a raw issue (backlog, the default) or a ready ticket (triaged). Search first to avoid duplicates. Can set a parent (to make a sub-item) and labels; link related items afterwards with link_items. For a step only the owner can do (accounts, secrets, money, physical steps), pass owner: true and status: todo, then link it to the ticket that needs it.",
       input: withAgent(createItemInput),
       output: itemStateOut,
       annotations: WRITE,
@@ -620,7 +620,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Triage an item",
       description:
-        "Turn a raw issue into a ticket in one step: rewrite the title and description, set type, priority and labels, ask questions, split off sub-items, and move it to triaged — or straight to todo with ready: true when no questions are open.",
+        "Turn a raw issue into a ticket in one step: rewrite the title and description, set type, priority and labels, mark it as the owner's to do by hand (owner), ask questions, split off sub-items, and move it to triaged — or straight to todo with ready: true when no questions are open.",
       input: withAgent(triageItemInput),
       output: z.object({
         status: z.string(),
@@ -660,7 +660,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Update an item",
       description:
-        "Edit an item's title, description, type, priority, labels or parent. Pass ifRevision (from get_item) to refuse the change if someone else edited the item since you read it.",
+        "Edit an item's title, description, type, priority, labels or parent, or mark it as the owner's to do by hand (owner). Pass ifRevision (from get_item) to refuse the change if someone else edited the item since you read it.",
       input: withAgent(updateItemInput),
       output: itemStateOut.extend({ changed: z.boolean() }),
       annotations: UPSERT,
@@ -882,7 +882,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Claim an item",
       description:
-        "Claim a ticket under your agent name before you start work on it (one claim per ticket). start: true also moves it to in_progress. Returns the full ticket, with a `note` when its work is in sub-items you should claim instead.",
+        "Claim a ticket under your agent name before you start work on it (one claim per ticket). start: true also moves it to in_progress. The owner's own tickets (owner: true) are refused. Returns the full ticket, with a `note` when its work is in sub-items you should claim instead.",
       input: claimItemInput.extend({
         agent: agentNameSchema.describe(
           "Your agent name, stable for this piece of work (e.g. 'fixer-2'). Required: the claim is held under it.",

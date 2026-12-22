@@ -35,6 +35,13 @@ describe("affectsPage", () => {
     }
   });
 
+  it("refreshes the cross-project lists on any change", () => {
+    for (const path of ["/manual", "/in-progress"]) {
+      expect(affectsPage(moved, path)).toBe(true);
+      expect(affectsPage(project, path)).toBe(true);
+    }
+  });
+
   it("refreshes everything when labels change", () => {
     expect(affectsPage({ type: "labels" }, "/APP-4")).toBe(true);
     expect(affectsPage({ type: "labels" }, "/settings")).toBe(true);

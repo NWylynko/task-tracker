@@ -22,6 +22,7 @@ const snapshot = (overrides: Partial<ItemSnapshot> = {}): ItemSnapshot => ({
   status: "todo",
   holdKind: null,
   claimedBy: null,
+  owner: false,
   openQuestions: 0,
   ...overrides,
 });
@@ -29,6 +30,14 @@ const snapshot = (overrides: Partial<ItemSnapshot> = {}): ItemSnapshot => ({
 const pairs = ITEM_STATUSES.flatMap((from) =>
   ITEM_STATUSES.filter((to) => to !== from).map((to) => [from, to] as const),
 );
+
+describe("the owner's tickets (TT-35)", () => {
+  it("are not claimed by an agent moving them to In Progress", () => {
+    const item = snapshot({ owner: true });
+    expect(checkMove(item, "in_progress", agent("a"))).toBeNull();
+    expect(claimAfterMove(item, "in_progress", agent("a"))).toBe("keep");
+  });
+});
 
 describe("checkMove", () => {
   it.each(pairs)("allows %s → %s for a free item", (from, to) => {

@@ -174,6 +174,14 @@ async function seedEveryState(browser: Browser, owner: Page): Promise<Seeded> {
     kind: "parked",
     reason: "Waiting on the CSV library.",
   });
+  // Steps for the owner: one holds up the ticket, one is just linked to it.
+  for (const kind of ["blocks", "related"]) {
+    const manual = await create(`Set the webhook secret (${kind})`, {
+      owner: true,
+      status: "todo",
+    });
+    await callTool(agent, "link_items", { from: manual, to: ticket, kind });
+  }
   const dup = await create("Webhooks don't retry");
   await callTool(agent, "hold_item", {
     key: dup,
@@ -222,6 +230,7 @@ const SCREENS: Record<string, Open> = {
   item: openItem,
   "item with a question": (page, { questioned, name }) =>
     visit(page, `/${questioned}`, name),
+  manual: (page, { name }) => visit(page, "/manual", name),
   parked: (page, { name }) => visit(page, "/parked", name),
   canceled: (page, { name }) => visit(page, "/canceled", name),
   settings: (page, { name }) => visit(page, "/settings", name),

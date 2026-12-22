@@ -7,7 +7,7 @@ import type { ItemDetail, ItemSummary } from "./queries";
  * finishes the last sub-item moves it to Live.
  */
 type Umbrella = Pick<ItemDetail, "key" | "status" | "hold"> & {
-  children: Pick<ItemSummary, "key" | "status" | "hold">[];
+  children: Pick<ItemSummary, "key" | "status" | "hold" | "owner">[];
 };
 
 function activeChildren(item: Umbrella) {
@@ -17,7 +17,7 @@ function activeChildren(item: Umbrella) {
 /** "TT-2's work is in sub-items TT-11, TT-12; claim one of those." */
 export function claimInsteadNote(item: Umbrella): string | null {
   const unfinished = activeChildren(item).filter(
-    (child) => child.status !== "live",
+    (child) => child.status !== "live" && child.owner === null,
   );
   if (unfinished.length === 0) return null;
   const keys = unfinished.map((child) => child.key).join(", ");

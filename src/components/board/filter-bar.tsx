@@ -33,8 +33,10 @@ function toggle<T>(list: T[], value: T): T[] {
 
 export function FilterBar({
   labels,
+  ownerName,
 }: {
   labels: { name: string; color: LabelColor }[];
+  ownerName: string;
 }) {
   const [pending, startTransition] = useTransition();
   const [filters, setFilters] = useQueryStates(boardFilterParsers, {
@@ -46,6 +48,7 @@ export function FilterBar({
     filters.priority.length +
     filters.label.length +
     (filters.claim ? 1 : 0) +
+    (filters.for ? 1 : 0) +
     (filters.questions ? 1 : 0);
 
   return (
@@ -143,6 +146,26 @@ export function FilterBar({
             </>
           ) : null}
           <DropdownMenuSeparator />
+          <DropdownMenuLabel>Whose</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={filters.for ?? "any"}
+            onValueChange={(value) =>
+              void setFilters({
+                for: value === "any" ? null : (value as "owner" | "agents"),
+              })
+            }
+          >
+            <DropdownMenuRadioItem value="any">
+              Anyone&apos;s
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="owner">
+              {ownerName}&apos;s
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="agents">
+              Agents&apos;
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
           <DropdownMenuLabel>Claim</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={filters.claim ?? "any"}
@@ -188,6 +211,7 @@ export function FilterBar({
               priority: null,
               label: null,
               claim: null,
+              for: null,
               questions: null,
             })
           }

@@ -18,6 +18,7 @@ import {
 } from "@/lib/display";
 import { ItemPicker } from "@/components/item-picker";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Command,
   CommandEmpty,
@@ -135,6 +136,8 @@ export function Properties({
   labels,
   allLabels,
   parent,
+  owner,
+  ownerName,
 }: {
   itemKey: string;
   status: ItemStatus;
@@ -144,6 +147,9 @@ export function Properties({
   labels: { name: string; color: LabelColor }[];
   allLabels: { name: string; color: LabelColor }[];
   parent: { key: string; title: string; status: ItemStatus } | null;
+  /** Whether it is the owner's to do by hand. */
+  owner: boolean;
+  ownerName: string;
 }) {
   const { pending, run } = useAction();
   return (
@@ -195,6 +201,27 @@ export function Properties({
             ))}
           </SelectContent>
         </Select>
+      </Row>
+      <Row label="Manual">
+        <label className="flex min-h-7 items-center gap-2">
+          <Checkbox
+            checked={owner}
+            disabled={pending}
+            onCheckedChange={(checked) =>
+              void run(
+                () =>
+                  updateItemAction({ key: itemKey, owner: checked === true }),
+                {
+                  success:
+                    checked === true
+                      ? `${itemKey} is ${ownerName}'s to do`
+                      : `${itemKey} is back with the agents`,
+                },
+              )
+            }
+          />
+          <span className="truncate">{ownerName}&apos;s to do</span>
+        </label>
       </Row>
       <Row label="Labels">
         <LabelPicker itemKey={itemKey} labels={labels} allLabels={allLabels} />

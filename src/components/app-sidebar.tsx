@@ -1,6 +1,7 @@
 import {
   ActivityIcon,
   CheckSquareIcon,
+  HandIcon,
   PauseCircleIcon,
   PlusIcon,
   SettingsIcon,
@@ -26,7 +27,11 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
-import { inProgressCount, listProjects } from "@/server/domain/queries";
+import {
+  inProgressCount,
+  listProjects,
+  manualCount,
+} from "@/server/domain/queries";
 
 async function InProgressLink() {
   await getOwner();
@@ -38,6 +43,20 @@ async function InProgressLink() {
       badge={total > 0 ? total : null}
     >
       In progress
+    </NavLink>
+  );
+}
+
+async function ManualLink() {
+  await getOwner();
+  const total = await manualCount(db());
+  return (
+    <NavLink
+      href="/manual"
+      icon={<HandIcon />}
+      badge={total > 0 ? total : null}
+    >
+      Manual
     </NavLink>
   );
 }
@@ -100,6 +119,15 @@ export function AppSidebar() {
                   }
                 >
                   <InProgressLink />
+                </Suspense>
+                <Suspense
+                  fallback={
+                    <NavLink href="/manual" icon={<HandIcon />}>
+                      Manual
+                    </NavLink>
+                  }
+                >
+                  <ManualLink />
                 </Suspense>
               </SidebarMenu>
             </SidebarGroupContent>

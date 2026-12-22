@@ -8,6 +8,7 @@ import {
   questions,
   type ItemStatus,
 } from "@/server/db/schema";
+import { env } from "@/server/env";
 import { recordActivity } from "./activity";
 import { actorConnectionId, type Actor } from "./actor";
 import { DomainError, notFound } from "./errors";
@@ -94,6 +95,7 @@ async function insertItem(
       priority: input.priority ?? "none",
       status: input.status ?? "backlog",
       parentId,
+      owner: input.owner ?? false,
       createdByKind: actor.kind,
       createdByName: actor.name,
       createdByConnectionId: actorConnectionId(actor),
@@ -110,6 +112,7 @@ async function insertItem(
     title: input.title,
     status: input.status ?? "backlog",
     ...(input.parent ? { parent: input.parent } : {}),
+    ...(input.owner ? { owner: true } : {}),
   });
   itemChanged(ctx, ref, "created");
   ctx.emit({ type: "project", projectKey: input.project });
@@ -161,7 +164,13 @@ async function applyUpdate(
   const { tx } = ctx;
   const changes: Record<string, { from: unknown; to: unknown }> = {};
   const patch: Partial<typeof items.$inferInsert> = {};
-  for (const field of ["title", "description", "type", "priority"] as const) {
+  for (const field of [
+    "title",
+    "description",
+    "type",
+    "priority",
+    "owner",
+  ] as const) {
     const next = input[field];
     if (next !== undefined && next !== item[field]) {
       changes[field] = { from: item[field], to: next };
@@ -219,6 +228,12 @@ async function applyUpdate(
   if (labelsChanged)
     await recordActivity(tx, item.id, actor, "labels_changed", labelChange);
   if (fieldsChanged || labelsChanged) itemChanged(ctx, item, "updated");
+  // The owner's tickets have no agent on them.
+  if (patch.owner && updated.claimedBy) {
+    updated = await setClaim(ctx, actor, updated, null, {
+      reason: "marked as the owner's",
+    });
+  }
   return { item: updated, changed: fieldsChanged || labelsChanged };
 }
 
@@ -456,6 +471,13 @@ export async function claimItem(
     let item = await lockItem(ctx.tx, input.key);
     const held = holdRefusal(snapshotOf(item, 0));
     if (held) refuse(held);
+    if (item.owner) {
+      throw new DomainError(
+        "forbidden",
+        `${item.key} is ${env().OWNER_NAME}'s; ask them before working on it.`,
+        { hint: "It needs doing by hand. Pick other work with find_work." },
+      );
+    }
     if (item.claimedBy !== null && item.claimedBy !== actor.name) {
       const since = item.claimedAt?.toISOString() ?? "earlier";
       throw new DomainError(
@@ -595,6 +617,7 @@ export async function triageItem(
         ...(input.type !== undefined ? { type: input.type } : {}),
         ...(input.priority !== undefined ? { priority: input.priority } : {}),
         ...(input.labels !== undefined ? { labels: input.labels } : {}),
+        ...(input.owner !== undefined ? { owner: input.owner } : {}),
       })
     ).item;
     const asked = input.questions?.length

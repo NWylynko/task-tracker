@@ -129,6 +129,8 @@ export type ItemSummary = {
   status: ItemStatus;
   hold: HoldInfo | null;
   claim: ClaimInfo | null;
+  /** The owner's name when the ticket is theirs to do by hand, else null. */
+  owner: string | null;
   labels: { name: string; color: LabelColor }[];
   openQuestions: number;
   parentKey: string | null;
@@ -245,6 +247,7 @@ const baseItemColumns = {
   claimedAt: items.claimedAt,
   claimConnectionId: items.claimConnectionId,
   parentId: items.parentId,
+  owner: items.owner,
   createdAt: items.createdAt,
   updatedAt: items.updatedAt,
   statusChangedAt: items.statusChangedAt,
@@ -266,6 +269,7 @@ type BaseRow = {
   claimedAt: Date | null;
   claimConnectionId: string | null;
   parentId: string | null;
+  owner: boolean;
   createdAt: Date;
   updatedAt: Date;
   statusChangedAt: Date;
@@ -449,6 +453,7 @@ async function summarize(
             }
           : null,
       claim,
+      owner: row.owner ? env().OWNER_NAME : null,
       labels: (labelsByItem.get(row.id) ?? []).map(({ name, color }) => ({
         name,
         color,
@@ -484,6 +489,8 @@ function filterConditions(filters: ItemFilters): SQL[] {
     conditions.push(eq(items.claimedBy, filters.claimedBy));
   if (filters.claimed === true) conditions.push(isNotNull(items.claimedBy));
   if (filters.claimed === false) conditions.push(isNull(items.claimedBy));
+  if (filters.owner !== undefined)
+    conditions.push(eq(items.owner, filters.owner));
   const held = filters.held ?? "exclude";
   if (held === "exclude") conditions.push(isNull(items.holdKind));
   if (held === "only") conditions.push(isNotNull(items.holdKind));
@@ -1027,6 +1034,7 @@ export async function getItemDetail(
         status: summary.status,
         holdKind: summary.hold?.kind ?? null,
         claimedBy: summary.claim?.agent ?? null,
+        owner: summary.owner !== null,
         openQuestions: summary.openQuestions,
       },
       actor,
@@ -1160,8 +1168,8 @@ export async function getTimeline(
 /* ------------------------------------------------------------ agent views */
 
 /**
- * Tickets an agent can pick up now: Todo, unclaimed, not held, no open
- * questions, and not blocked by an unfinished item (see blockerDone).
+ * Tickets an agent can pick up now: Todo, unclaimed, not the owner's, not
+ * held, no open questions, and not blocked by an unfinished item (see blockerDone).
  * Highest priority first, then the longest waiting.
  */
 export async function findWork(
@@ -1178,6 +1186,7 @@ export async function findWork(
       and(
         eq(items.status, "todo"),
         isNull(items.claimedBy),
+        eq(items.owner, false),
         isNull(items.holdKind),
         isNull(projects.archivedAt),
         ...(options.project
@@ -1314,6 +1323,105 @@ export async function inProgressCount(tx: Executor): Promise<number> {
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(inProgressWhere);
+  return row?.value ?? 0;
+}
+
+const manualWhere = and(
+  eq(items.owner, true),
+  ne(items.status, "live"),
+  isNull(items.holdKind),
+  isNull(projects.archivedAt),
+);
+
+export type ManualItem = ItemSummary & {
+  projectName: string;
+  /** Unfinished tickets that wait for this one. */
+  blocks: { key: string; title: string }[];
+  /** Other tickets it is linked to: usually the work that needed it. */
+  related: { key: string; title: string }[];
+};
+
+/**
+ * TT-35: everything waiting for the owner to do by hand, across all
+ * non-archived projects and whatever the stage. Tickets that hold up other
+ * work come first, then by priority, then the longest waiting.
+ */
+export async function manualItems(tx: Executor): Promise<ManualItem[]> {
+  const rows = await tx
+    .select({ ...baseItemColumns, projectName: projects.name })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(manualWhere)
+    .orderBy(asc(PRIORITY_ORDER), asc(items.createdAt));
+  if (rows.length === 0) return [];
+  const ids = rows.map((row) => row.id);
+  const links = await tx
+    .select({
+      fromId: itemRelations.fromItemId,
+      toId: itemRelations.toItemId,
+      kind: itemRelations.kind,
+      otherId: items.id,
+      number: items.number,
+      projectKey: projects.key,
+      title: items.title,
+      finished: sql<boolean>`${items.status} = 'live' or ${items.holdKind} is not distinct from 'canceled'`,
+    })
+    .from(itemRelations)
+    .innerJoin(
+      items,
+      or(
+        eq(items.id, itemRelations.fromItemId),
+        eq(items.id, itemRelations.toItemId),
+      ),
+    )
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(
+      and(
+        ne(itemRelations.kind, "duplicate"),
+        or(
+          inArray(itemRelations.fromItemId, ids),
+          inArray(itemRelations.toItemId, ids),
+        ),
+      ),
+    )
+    .orderBy(asc(itemRelations.createdAt));
+  const linked = (id: string) => {
+    const blocks: ManualItem["blocks"] = [];
+    const related: ManualItem["related"] = [];
+    for (const link of links) {
+      if (link.otherId === id || (link.fromId !== id && link.toId !== id))
+        continue;
+      const waits = link.kind === "blocks" && link.fromId === id;
+      // What blocks this ticket isn't what caused it.
+      if (link.kind === "blocks" && !waits) continue;
+      const entry = {
+        key: formatKey(link.projectKey, link.number),
+        title: link.title,
+      };
+      if (waits && !link.finished) blocks.push(entry);
+      else related.push(entry);
+    }
+    return { blocks, related };
+  };
+  const names = new Map(rows.map((row) => [row.id, row.projectName]));
+  const all = (await summarize(tx, rows)).map((item) => ({
+    ...item,
+    projectName: names.get(item.id) ?? item.projectKey,
+    ...linked(item.id),
+  }));
+  return [
+    ...all.filter((item) => item.blocks.length > 0),
+    ...all.filter((item) => item.blocks.length === 0),
+  ];
+}
+
+/** How many tickets the Manual page lists, for the sidebar badge. */
+export async function manualCount(tx: Executor): Promise<number> {
+  const [row] = await tx
+    .select({ value: count() })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(manualWhere);
   return row?.value ?? 0;
 }
 

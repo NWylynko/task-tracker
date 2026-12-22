@@ -22,6 +22,7 @@ export function ClaimCard({
   itemKey,
   status,
   claim,
+  owner,
 }: {
   itemKey: string;
   status: string;
@@ -32,8 +33,17 @@ export function ClaimCard({
     lastActiveAt: Date;
     stale: boolean;
   } | null;
+  /** The owner's name when the ticket is theirs to do by hand. */
+  owner: string | null;
 }) {
   const { pending, run } = useAction();
+  if (!claim && owner !== null) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {owner}&apos;s to do by hand, so agents leave it alone.
+      </p>
+    );
+  }
   if (!claim) {
     return status === "in_progress" ? (
       <p className="text-sm text-amber-700 dark:text-amber-400">

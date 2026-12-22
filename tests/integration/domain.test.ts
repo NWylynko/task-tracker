@@ -18,6 +18,8 @@ import {
   inProgressCount,
   inProgressItems,
   listProjects,
+  manualCount,
+  manualItems,
   myWork,
   projectBoard,
   searchItems,
@@ -622,6 +624,107 @@ describe("work records and stacks", () => {
     expect(view.latestProgress).toMatchObject({ author: "other", body: "hi" });
     expect(view.progressCount).toBe(3);
     expect(view.workRecords[0]?.latestProgress?.body).toBe("hi");
+  });
+});
+
+describe("manual tasks, the owner's to do (TT-35)", () => {
+  it("are skipped by find_work and can't be claimed", async () => {
+    const key = await project();
+    const manual = await item(key, { status: "todo", owner: true });
+    const normal = await item(key, { status: "todo" });
+    const offered = async () =>
+      (await findWork(database.db, { project: key })).map((entry) => entry.key);
+    expect(await offered()).toEqual([normal]);
+    expect((await detail(manual)).owner).toBe("Owner");
+    expect((await detail(normal)).owner).toBeNull();
+    await expectRefusal(
+      claimItem(agent("a"), { key: manual, start: true }),
+      "forbidden",
+      new RegExp(`${manual} is Owner's; ask them before working on it`),
+    );
+    // An agent may record its stage, but that doesn't claim it.
+    await moveItem(agent("a"), { key: manual, to: "in_progress" });
+    expect((await detail(manual)).claim).toBeNull();
+    await moveItem(owner, { key: manual, to: "todo" });
+
+    const search = async (forOwner: boolean) =>
+      (
+        await searchItems(database.db, { project: key, owner: forOwner })
+      ).items.map((entry) => entry.key);
+    expect(await search(true)).toEqual([manual]);
+    expect(await search(false)).toEqual([normal]);
+
+    await updateItem(owner, { key: manual, owner: false });
+    expect(await offered()).toHaveLength(2);
+    const history = await getTimeline(database.db, manual, {
+      include: ["activity"],
+    });
+    expect(history.entries).toContainEqual(
+      expect.objectContaining({
+        kind: "updated",
+        data: { changes: { owner: { from: true, to: false } } },
+      }),
+    );
+  });
+
+  it("release any claim when a ticket becomes the owner's", async () => {
+    const key = await project();
+    const claimed = await item(key, { status: "todo" });
+    await claimItem(agent("a"), { key: claimed, start: true });
+    await updateItem(agent("a"), { key: claimed, owner: true });
+    expect(await detail(claimed)).toMatchObject({
+      claim: null,
+      owner: "Owner",
+    });
+    const raw = await item(key);
+    await triageItem(agent("t"), { key: raw, owner: true, ready: true });
+    expect(await detail(raw)).toMatchObject({ status: "todo", owner: "Owner" });
+  });
+
+  it("are listed across projects, blocking ones first, until done", async () => {
+    const first = await project();
+    const second = await project();
+    const archived = await project();
+    const before = await manualCount(database.db);
+    const mine = async () =>
+      (await manualItems(database.db))
+        .filter((entry) => [first, second, archived].includes(entry.projectKey))
+        .map((entry) => ({
+          key: entry.key,
+          blocks: entry.blocks.map((other) => other.key),
+          related: entry.related.map((other) => other.key),
+        }));
+
+    const source = await item(first, { status: "todo" });
+    const shipped = await item(second, { status: "todo" });
+    const urgent = await item(first, { owner: true, priority: "urgent" });
+    const secret = await item(second, { owner: true, status: "todo" });
+    await linkItems(agent("a"), { from: secret, to: source, kind: "blocks" });
+    await linkItems(agent("a"), { from: shipped, to: urgent, kind: "related" });
+    // None of these belong on the page.
+    const parked = await item(first, { owner: true });
+    await holdItem(owner, { key: parked, kind: "parked", reason: "later" });
+    const live = await item(first, { owner: true });
+    await moveItem(owner, { key: live, to: "live" });
+    await item(archived, { owner: true });
+    await updateProject({ key: archived, archived: true });
+
+    const expected = [
+      { key: secret, blocks: [source], related: [] },
+      { key: urgent, blocks: [], related: [shipped] },
+    ];
+    expect(await mine()).toEqual(expected);
+    expect(await manualCount(database.db)).toBe(before + 2);
+    // The ticket that caused it closes; the manual step stays.
+    await moveItem(owner, { key: shipped, to: "live" });
+    expect(await mine()).toEqual(expected);
+
+    expect((await detail(source)).blockedBy.map(({ key }) => key)).toEqual([
+      secret,
+    ]);
+    await moveItem(owner, { key: secret, to: "live" });
+    expect((await detail(source)).blockedBy).toEqual([]);
+    expect(await mine()).toEqual(expected.slice(1));
   });
 });
 

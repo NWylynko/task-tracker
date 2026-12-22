@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from "react";
 import {
   ClaimBadge,
   LabelPill,
+  OwnerBadge,
   PriorityIcon,
   QuestionBadge,
   RelativeTime,
@@ -21,6 +22,7 @@ export function ItemRow({
   item,
   showStatus = false,
   project,
+  note,
   menu,
   className,
   ...props
@@ -29,6 +31,8 @@ export function ItemRow({
   showStatus?: boolean;
   /** Cross-project lists (the In progress page) show which project it's in. */
   project?: { key: string; name: string };
+  /** Something more to show with the row's badges. */
+  note?: ReactNode;
   /** Row actions, shown at the end of the row above the link overlay. */
   menu?: ReactNode;
 } & Omit<ComponentProps<"li">, "children">) {
@@ -81,6 +85,7 @@ export function ItemRow({
               <span className="truncate">{project.name}</span>
             </Badge>
           ) : null}
+          {note}
           {item.hold ? (
             <Badge
               variant="outline"
@@ -90,6 +95,7 @@ export function ItemRow({
               {item.hold.kind}
             </Badge>
           ) : null}
+          <OwnerBadge owner={item.owner} />
           <QuestionBadge count={item.openQuestions} />
           {item.labels.map((label) => (
             <span key={label.name} className="hidden md:inline-flex">
@@ -113,7 +119,9 @@ export function ItemRow({
               +{rest.length}
             </span>
           ) : null}
-          <ClaimBadge claim={item.claim} status={item.status} />
+          {item.owner === null ? (
+            <ClaimBadge claim={item.claim} status={item.status} />
+          ) : null}
           <RelativeTime
             date={item.updatedAt}
             compact

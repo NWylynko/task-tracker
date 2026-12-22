@@ -80,6 +80,8 @@ export type ItemSnapshot = {
   status: ItemStatus;
   holdKind: HoldKind | null;
   claimedBy: string | null;
+  /** The owner's to do by hand, so no agent claims it (TT-35). */
+  owner: boolean;
   openQuestions: number;
 };
 
@@ -182,7 +184,8 @@ export function claimAfterMove(
     claim &&
     to === "in_progress" &&
     actor.kind === "agent" &&
-    item.claimedBy === null
+    item.claimedBy === null &&
+    !item.owner
   ) {
     return "claim";
   }

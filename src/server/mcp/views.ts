@@ -87,6 +87,9 @@ export const itemOut = z.object({
   url: z.string(),
   hold: holdOut,
   claim: claimOut,
+  owner: z
+    .boolean()
+    .describe("The owner's to do by hand: agents don't work on it"),
   labels: z.array(z.string()),
   openQuestions: z.number(),
   parentKey: z.string().nullable(),
@@ -412,6 +415,7 @@ export function toItemOut(item: ItemSummary) {
     url: itemUrl(item.key),
     hold: toHoldOut(item.hold),
     claim: toClaimOut(item.claim),
+    owner: item.owner !== null,
     labels: item.labels.map((label) => label.name),
     openQuestions: item.openQuestions,
     parentKey: item.parentKey,
@@ -532,6 +536,7 @@ export function itemLine(item: ItemSummary): string {
     stageLabel(item.status),
     item.priority === "none" ? null : item.priority,
     item.type,
+    item.owner === null ? null : `${item.owner}'s to do`,
     claimText(item.claim),
     holdText(item.hold),
     item.openQuestions > 0
@@ -573,6 +578,8 @@ export function itemStateMarkdown(item: ItemDetail): string {
   ];
   const claim = claimText(item.claim);
   if (claim) lines.push(`Claim: ${claim}`);
+  if (item.owner !== null)
+    lines.push(`${item.owner}'s to do by hand; agents leave it alone.`);
   if (item.openQuestions > 0)
     lines.push(`Open questions: ${String(item.openQuestions)}`);
   lines.push("Allowed moves:", movesText(item));
@@ -594,6 +601,9 @@ export function itemMarkdown(
     `- Type: ${item.type} · Priority: ${item.priority}`,
     `- Labels: ${item.labels.map((label) => label.name).join(", ") || "none"}`,
     `- Claim: ${claimText(item.claim) ?? "unclaimed"}`,
+    ...(item.owner === null
+      ? []
+      : [`- **${item.owner}'s to do by hand**; agents leave it alone`]),
     `- Revision: ${String(item.revision)} · Created by ${item.createdBy}`,
   ];
   if (item.hold) {

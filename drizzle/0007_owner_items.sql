@@ -1,0 +1,1 @@
+ALTER TABLE "items" ADD COLUMN "owner" boolean DEFAULT false NOT NULL;
