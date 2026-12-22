@@ -1,0 +1,1 @@
+ALTER TABLE "attachments" ALTER COLUMN "item_id" DROP NOT NULL;

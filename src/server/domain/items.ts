@@ -13,7 +13,8 @@ import { actorConnectionId, type Actor } from "./actor";
 import { DomainError, notFound } from "./errors";
 import {
   claimItemInput,
-  createItemInput,
+  createItemWithUploadsInput,
+  type createItemInput,
   holdItemInput,
   liftHoldInput,
   moveItemInput,
@@ -36,6 +37,7 @@ import {
   type LockedItem,
 } from "./item-store";
 import { mutation, parseInput, type MutationContext } from "./mutation";
+import { attachPendingUploads } from "./pending-uploads";
 import {
   checkMove,
   claimAfterMove,
@@ -115,9 +117,10 @@ async function insertItem(
 }
 
 export async function createItem(actor: Actor, raw: unknown): Promise<ItemRef> {
-  const input = parseInput(createItemInput, raw);
+  const { uploads, ...input } = parseInput(createItemWithUploadsInput, raw);
   return mutation(async (ctx) => {
     const ref = await insertItem(ctx, actor, input);
+    await attachPendingUploads(ctx.tx, actor, ref.id, uploads);
     return { key: ref.key, projectKey: ref.projectKey };
   });
 }

@@ -14,7 +14,11 @@ import { ATTACHMENT_CONTENT_TYPES } from "@/lib/attachment-types";
 import { checkFile, UploadError, uploadFile } from "@/lib/upload-client";
 import type { AttachmentSettings } from "@/lib/uploads";
 
-type AttachmentTarget = { itemKey: string; settings: AttachmentSettings };
+type AttachmentTarget = {
+  /** Null in the create dialog: the item doesn't exist yet. */
+  itemKey: string | null;
+  settings: AttachmentSettings;
+};
 
 const AttachmentContext = createContext<AttachmentTarget | null>(null);
 
@@ -63,12 +67,14 @@ export function useAttachmentUploads({
   onChange,
   textarea,
   onUploadingChange,
+  onUploaded,
 }: {
   enabled: boolean;
   value: string;
   onChange: (value: string) => void;
   textarea: RefObject<HTMLTextAreaElement | null>;
   onUploadingChange?: (uploading: boolean) => void;
+  onUploaded?: (id: string) => void;
 }) {
   const target = useContext(AttachmentContext);
   const active = enabled && target !== null && target.settings.enabled;
@@ -82,6 +88,15 @@ export function useAttachmentUploads({
   useEffect(() => {
     latest.current = value;
   }, [value]);
+
+  // An editor that goes away (its dialog closed) can't take the result.
+  const inFlight = useRef(new Set<AbortController>());
+  useEffect(() => {
+    const controllers = inFlight.current;
+    return () => {
+      for (const controller of controllers) controller.abort();
+    };
+  }, []);
 
   const uploading = uploads.length > 0;
   useEffect(() => {
@@ -135,9 +150,12 @@ export function useAttachmentUploads({
     insertAtCursor(placeholder);
     setUploads((all) => [...all, { id, name, progress: 0 }]);
     setAnnouncement(`Uploading ${name}`);
+    const controller = new AbortController();
+    inFlight.current.add(controller);
     try {
       const attachment = await uploadFile(file, {
         itemKey: target.itemKey,
+        signal: controller.signal,
         onProgress: (progress) => {
           setUploads((all) =>
             all.map((upload) =>
@@ -146,10 +164,12 @@ export function useAttachmentUploads({
           );
         },
       });
+      onUploaded?.(attachment.id);
       replace(placeholder, markdownFor(attachment));
       setAnnouncement(`Attached ${attachment.filename}`);
     } catch (error) {
       replace(placeholder, "");
+      if (controller.signal.aborted) return;
       const message =
         error instanceof UploadError
           ? error.message
@@ -157,6 +177,7 @@ export function useAttachmentUploads({
       toast.error(message);
       setAnnouncement(message);
     } finally {
+      inFlight.current.delete(controller);
       setUploads((all) => all.filter((upload) => upload.id !== id));
     }
   }

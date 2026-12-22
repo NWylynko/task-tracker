@@ -7,6 +7,7 @@ import {
   type AttachmentContentType,
   type AttachmentKind,
 } from "@/lib/attachment-types";
+import type { AttachmentSettings } from "@/lib/uploads";
 import { db, type Executor } from "@/server/db/client";
 import { attachments, comments, items, projects } from "@/server/db/schema";
 import { env } from "@/server/env";
@@ -25,6 +26,10 @@ import { DomainError, notFound } from "./errors";
 import { itemKeySchema } from "./inputs";
 import { findItemId, touchItem } from "./item-store";
 import { mutation, parseInput } from "./mutation";
+import {
+  assertMayUploadPending,
+  sweepAbandonedUploads,
+} from "./pending-uploads";
 
 export type AttachmentView = {
   id: string;
@@ -69,6 +74,11 @@ export function attachmentLimits(): Record<AttachmentKind, number> {
     image: Math.floor(config.ATTACHMENT_MAX_IMAGE_MB * MEGABYTE),
     video: Math.floor(config.ATTACHMENT_MAX_VIDEO_MB * MEGABYTE),
   };
+}
+
+/** What the web app's editors need to know; read per request. */
+export function attachmentSettings(): AttachmentSettings {
+  return { enabled: objectStore() !== null, limits: attachmentLimits() };
 }
 
 export function formatSize(bytes: number) {
@@ -123,7 +133,8 @@ export function sanitiseFilename(
 }
 
 export const createAttachmentInput = z.object({
-  key: itemKeySchema,
+  /** Left out by the create dialog, whose item doesn't exist yet. */
+  key: itemKeySchema.optional(),
   commentId: z.uuid().optional(),
   filename: z.string().max(1_000),
   contentType: z.string().max(200).optional(),
@@ -183,15 +194,43 @@ export function tooLarge(kind: AttachmentKind, limit: number): DomainError {
 }
 
 /**
+ * The item an upload is for, or null for a pending one (no key), after
+ * checking that the actor may upload there and that the comment is on it.
+ */
+export async function checkAttachmentTarget(
+  tx: Executor,
+  actor: Actor,
+  {
+    key,
+    commentId,
+  }: { key?: string | undefined; commentId?: string | undefined },
+) {
+  if (key === undefined) {
+    assertMayUploadPending(actor);
+    if (commentId) {
+      throw new DomainError(
+        "invalid",
+        "A comment's file needs its item's key.",
+      );
+    }
+    return null;
+  }
+  const item = await findItemId(tx, key);
+  if (commentId) await loadComment(tx, item.id, commentId);
+  return item;
+}
+
+/**
  * Stores an image or video and attaches it to an item (or one of its
  * discussion comments). The type is read from the file's first bytes and
  * must match the declared type; size limits are enforced while streaming.
- * Anyone may attach, as anyone may comment.
+ * Anyone may attach, as anyone may comment. Without a key (owner only) the
+ * attachment stays pending until createItem attaches it.
  */
 export async function createAttachment(
   actor: Actor,
   { body, ...raw }: CreateAttachmentInput,
-): Promise<AttachmentView & { key: string }> {
+): Promise<AttachmentView & { key: string | null }> {
   const input = parseInput(createAttachmentInput, raw);
   const store = requireStore();
   const limits = attachmentLimits();
@@ -199,16 +238,15 @@ export async function createAttachment(
   // Refuse early, before reading anything, when we already know it's wrong
   // (and release the caller's stream).
   const declared = normaliseDeclared(input.contentType);
-  let item: Awaited<ReturnType<typeof findItemId>>;
   try {
-    item = await findItemId(db(), input.key);
-    if (input.commentId) await loadComment(db(), item.id, input.commentId);
+    await checkAttachmentTarget(db(), actor, input);
     if (!UNSPECIFIC.has(declared) && !isAttachmentContentType(declared)) {
       throw unsupported();
     }
     if (input.size !== undefined && input.size > limits.video) {
       throw tooLarge("video", limits.video);
     }
+    await sweepAbandonedUploads(store);
   } catch (error) {
     if (!(body instanceof Uint8Array))
       await body.cancel().catch(() => undefined);
@@ -253,14 +291,12 @@ export async function createAttachment(
 
   try {
     return await mutation(async (ctx) => {
-      const current = await findItemId(ctx.tx, item.key);
-      if (input.commentId)
-        await loadComment(ctx.tx, current.id, input.commentId);
+      const current = await checkAttachmentTarget(ctx.tx, actor, input);
       const [row] = await ctx.tx
         .insert(attachments)
         .values({
           id,
-          itemId: current.id,
+          itemId: current?.id ?? null,
           commentId: input.commentId ?? null,
           uploaderKind: actor.kind,
           uploaderName: actor.name,
@@ -272,6 +308,7 @@ export async function createAttachment(
         })
         .returning();
       if (!row) throw new Error("insert returned no row");
+      if (!current) return { ...view(row), key: null };
       await recordActivity(ctx.tx, current.id, actor, "attachment_added", {
         id: row.id,
         filename: row.filename,
@@ -352,7 +389,7 @@ export async function readAttachment(
   const store = requireStore();
   const id = rawId.trim().replace(/^.*\/attachments\//, "");
   const row = await findAttachment(db(), id);
-  if (!row) {
+  if (!row?.itemId) {
     throw notFound(
       "Attachment",
       "Use an id from get_item's attachments, or the /attachments/<id> path of an embed.",
@@ -390,7 +427,7 @@ export async function deleteAttachment(
   const store = requireStore();
   const removed = await mutation(async (ctx) => {
     const row = await findAttachment(ctx.tx, id);
-    if (!row) throw notFound("Attachment");
+    if (!row?.itemId) throw notFound("Attachment");
     await ctx.tx.delete(attachments).where(eq(attachments.id, row.id));
     const item = await itemKeyById(ctx.tx, row.itemId);
     await recordActivity(ctx.tx, row.itemId, actor, "attachment_removed", {
