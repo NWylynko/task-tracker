@@ -67,6 +67,7 @@ import {
   getTimeline,
   listLabels,
   listProjects,
+  inbox,
   myWork,
   searchItems,
   type CommentView,
@@ -103,6 +104,9 @@ import {
   timelineEntryOut,
   timelineMarkdown,
   toItemDetailOut,
+  inboxItemOut,
+  inboxMarkdown,
+  toInboxItemOut,
   toItemOut,
   toItemStateOut,
   toProjectOut,
@@ -166,6 +170,7 @@ export const TOOL_NAMES = [
   "list_projects",
   "find_work",
   "my_work",
+  "waiting_on_owner",
   "search_items",
   "get_item",
   "get_history",
@@ -489,6 +494,41 @@ export function registerTools(server: McpServer, connection: Connection) {
           items: details.map((detail, index) =>
             toItemDetailOut(detail, [], attachments[index] ?? []),
           ),
+        },
+      };
+    },
+  );
+
+  tool(
+    "waiting_on_owner",
+    {
+      title: "Waiting on the owner",
+      description:
+        "Everything that needs the owner's answer or review, across all projects in one call: tickets with open questions (with their options) and tickets in in_review. Newest first, grouped by project. Held tickets are left out. `merged: true` means only the deploy is left. The owner's own tickets are here only when they have an open question; list the rest with search_items and owner: true.",
+      input: z.object({ project: projectKeySchema.optional() }),
+      output: z.object({
+        total: z.number(),
+        projects: z.array(
+          z.object({
+            key: z.string(),
+            name: z.string(),
+            items: z.array(inboxItemOut),
+          }),
+        ),
+      }),
+      annotations: READ,
+    },
+    async ({ project }) => {
+      const groups = await inbox(db(), project ? { project } : {});
+      return {
+        text: inboxMarkdown(groups),
+        data: {
+          total: groups.reduce((sum, group) => sum + group.items.length, 0),
+          projects: groups.map((group) => ({
+            key: group.key,
+            name: group.name,
+            items: group.items.map(toInboxItemOut),
+          })),
         },
       };
     },

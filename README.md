@@ -19,6 +19,8 @@ updates live as agents work.
 - **Questions gate the work.** An agent that needs a decision asks you on
   the ticket. A ticket with open questions can't reach `todo`, so nothing
   starts on a guess.
+- **One inbox.** Every open question and every ticket waiting for your review,
+  across projects, with the answer boxes right there.
 - **Claims, branches and stacks.** An agent claims a ticket before starting,
   records its branch and PR (including PRs stacked on other tickets' PRs) and
   posts short progress updates, so you can see who is doing what and where

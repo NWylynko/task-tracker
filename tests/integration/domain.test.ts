@@ -15,6 +15,8 @@ import {
   findWork,
   getItemDetail,
   getTimeline,
+  inbox,
+  inboxCount,
   inProgressCount,
   inProgressItems,
   itemNeighbours,
@@ -817,6 +819,97 @@ describe("manual tasks, the owner's to do (TT-35)", () => {
     await moveItem(owner, { key: secret, to: "live" });
     expect((await detail(source)).blockedBy).toEqual([]);
     expect(await mine()).toEqual(expected.slice(1));
+  });
+});
+
+describe("the inbox (TT-9)", () => {
+  it("lists open questions and reviews across projects, newest first", async () => {
+    const first = await project();
+    const second = await project();
+    const archived = await project();
+    const mine = async () =>
+      (await inbox(database.db)).filter((group) =>
+        [first, second, archived].includes(group.key),
+      );
+    const at = async (key: string, to: string, isOwners = false) => {
+      const ticket = await item(key, { status: "todo", owner: isOwners });
+      await moveItem(owner, { key: ticket, to });
+      return ticket;
+    };
+    const before = await inboxCount(database.db);
+
+    const review = await at(first, "in_review");
+    const asked = await item(second);
+    await askQuestions(agent("asker"), {
+      key: asked,
+      questions: [
+        { body: "Which one?", options: ["This", "That"], recommended: 2 },
+        "Settled already?",
+        "Anything else?",
+      ],
+    });
+    await answerQuestion(owner, { key: asked, question: 2, answer: "Yes" });
+    // Merged: still in review, and it says so.
+    const merged = await item(first, { status: "todo" });
+    await claimItem(agent("builder"), { key: merged, start: true });
+    await recordWork(agent("builder"), {
+      key: merged,
+      repo: "acme/web",
+      branch: `inbox-${merged}`,
+      state: "merged",
+    });
+    await moveItem(agent("builder"), { key: merged, to: "in_review" });
+    // The owner's own tickets are listed only for a question.
+    await at(first, "in_review", true);
+    const manual = await at(first, "in_review", true);
+    await askQuestions(agent("asker"), { key: manual, questions: ["When?"] });
+    // Not waiting on the owner: other stages, held, archived.
+    await at(first, "in_pr");
+    const parked = await at(first, "in_review");
+    await holdItem(owner, { key: parked, kind: "parked", reason: "later" });
+    await at(archived, "in_review");
+    await updateProject({ key: archived, archived: true });
+
+    const groups = await mine();
+    expect(
+      groups.map((group) => [group.key, group.items.map((entry) => entry.key)]),
+    ).toEqual([
+      [first, [manual, merged, review]],
+      [second, [asked]],
+    ]);
+    expect(groups[0]?.items).toMatchObject([
+      { review: false, merged: false, questions: [{ body: "When?" }] },
+      { review: true, merged: true, questions: [] },
+      { review: true, merged: false, questions: [] },
+    ]);
+    expect(groups[1]?.items[0]).toMatchObject({
+      review: false,
+      questions: [
+        {
+          number: 1,
+          body: "Which one?",
+          options: ["This", "That"],
+          recommended: 2,
+          askedBy: "asker",
+        },
+        { number: 3, body: "Anything else?", options: [], recommended: null },
+      ],
+    });
+    expect(await inboxCount(database.db)).toBe(before + 4);
+
+    // One project only, and answering takes the ticket off the list.
+    expect(await inbox(database.db, { project: second })).toHaveLength(1);
+    for (const question of [1, 3])
+      await answerQuestion(owner, { key: asked, question, answer: "That" });
+    expect(await inbox(database.db, { project: second })).toEqual([]);
+
+    // A new question on an old review puts it, and its project, on top.
+    await askQuestions(agent("asker"), {
+      key: review,
+      questions: ["Ship it?"],
+    });
+    const [top] = await mine();
+    expect(top?.items[0]).toMatchObject({ key: review, review: true });
   });
 });
 
