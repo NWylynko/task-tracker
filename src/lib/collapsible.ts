@@ -33,10 +33,12 @@ declare module "mdast" {
   }
 }
 
-/** Lines inside code blocks and HTML, where a marker is just text. */
+/** Lines inside code and HTML blocks, where a marker is just text. */
 function literalLines(tree: Root): Set<number> {
   const lines = new Set<number>();
   const visit = (node: Node) => {
+    // Text holds inline HTML, which doesn't make its line literal.
+    if (node.type === "paragraph" || node.type === "heading") return;
     if ((node.type === "code" || node.type === "html") && node.position) {
       const { start, end } = node.position;
       for (let line = start.line; line <= end.line; line += 1) lines.add(line);
