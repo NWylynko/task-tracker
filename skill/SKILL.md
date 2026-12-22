@@ -58,6 +58,17 @@ original report stays in the history. Aim for:
   `high`, `medium`, `low` or `none`.
 - **Sub-items**: if the work needs more than one PR, split it with
   `subItems`. Each becomes a triaged child ticket.
+- **Agent notes**: put detail only an agent needs (files, pitfalls, test
+  commands) last, in a collapsible section. It is folded on the page, and you
+  still get the full text from `get_item`. It works in comments too:
+
+  ```text
+  >>> Agent notes
+  - The worker is in `src/worker.ts`.
+  >>>
+  ```
+
+  Each marker goes on its own line, not indented.
 
 **External links**: link a ticket to things outside the tracker (the Linear
 ticket it came from, a GitHub issue, a doc) with `add_link` (https URL, optional
@@ -74,12 +85,25 @@ duplicates another, cancel it with `hold_item` (`kind: "canceled"`,
 
 Ask the owner (`ask_questions`, or `questions` in `triage_item`) **only what
 blocks correct work**: decisions you can't make from the code, the ticket or
-sensible defaults. Each question should be one decision, with the options
-and your recommendation:
+sensible defaults. Each question should be one decision.
 
-> Should expired invites be deleted or kept as "expired"? Options: (a) delete
-> after 30 days, (b) keep forever with a badge. I recommend (a): nothing
-> reads old invites.
+When the decision is a choice, **give the answers as `options`** and say
+which you recommend. The owner sees each option as a button, so one tap
+answers the question:
+
+```json
+{
+  "body": "Should expired invites be deleted or kept? I recommend deleting them: nothing reads old invites.",
+  "options": ["Delete them after 30 days", "Keep them with a badge"],
+  "recommended": 1
+}
+```
+
+- Write each option as a complete answer, in plain text: the one picked
+  becomes the `answer`, word for word. "Delete them after 30 days", not "(a)".
+- `recommended` is the option's number, counted from 1. Say why in the `body`.
+- The owner can always type something else instead, so don't add an "Other".
+- When there is nothing to choose from, pass the question as a plain string.
 
 If you find the answer yourself (in the code, docs or the ticket's history),
 **withdraw the question** with `withdraw_question` and a reason. You can only
@@ -87,8 +111,9 @@ withdraw your own questions.
 
 `answer_question` exists so the owner can answer through you (for example
 from Claude on their phone). Use it **only to pass on the owner's own words
-from the current conversation**, never your own judgement. The history
-records that you relayed it.
+from the current conversation**, never your own judgement. If they pick one
+of the question's `options` (`get_item` lists them), pass that option's text.
+The history records that you relayed it.
 
 ## 5. Claiming
 
@@ -309,6 +334,8 @@ on it; don't retry the same call unchanged. Common ones:
 
 - **1.9.0**: manual tasks. Record a step only the owner can do as its own
   ticket with `owner: true`, linked to the ticket that needs it (section 5).
+- **1.8.0**: questions can carry `options` and a `recommended` one, which the
+  owner answers with one tap (section 4).
 - **1.7.0**: parents are umbrellas. `find_work` skips a ticket whose work is
   in sub-items, and whoever finishes the last sub-item moves the parent to
   `live` (section 5).

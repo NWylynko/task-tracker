@@ -1,5 +1,6 @@
 import { PauseCircleIcon, XCircleIcon } from "lucide-react";
 import Link from "next/link";
+import { ItemList } from "@/components/item-list";
 import { RelativeTime, StatusIcon, TypeIcon } from "@/components/item-meta";
 import { LiftHoldButton } from "@/components/item/hold-controls";
 import {
@@ -41,7 +42,7 @@ export async function HeldList({
     );
   }
   return (
-    <ul className="rounded-lg border">
+    <ItemList className="rounded-lg border">
       {items.map((item) => (
         <li
           key={item.id}
@@ -72,6 +73,6 @@ export async function HeldList({
           </div>
         </li>
       ))}
-    </ul>
+    </ItemList>
   );
 }

@@ -57,8 +57,9 @@ it. The same code appears; approve it in Settings → Agents.
 
 Each agent passes its own name (such as `fixer-2`) on every change, and the
 history shows it with the connection it came through ("fixer-2 via laptop").
-Settings → Agents lists the connections, with when each was last used, and
-revokes them; a revoked agent's next call fails.
+Settings → Agents lists the connections, with when each was last used and the
+agent names seen on it (each links to what that agent did), and revokes them; a
+revoked agent's next call fails.
 
 **What agents get:**
 
@@ -386,7 +387,10 @@ pnpm db:seed                         # optional: a demo project to click around 
 pnpm dev                             # http://localhost:3000
 ```
 
-Press <kbd>⌘K</kbd> to search, or <kbd>C</kbd> to create an item.
+Press <kbd>⌘K</kbd> to search, or <kbd>C</kbd> to create an item. On a ticket,
+<kbd>←</kbd> and <kbd>→</kbd> step through the list you opened it from (or
+the project's order, if you came by a direct link). Back then returns to the
+list.
 
 Checks:
 
@@ -407,4 +411,5 @@ in and working a ticket over MCP, and an [axe](https://github.com/dequelabs/axe-
 check of every screen against WCAG 2.2 AA in light and dark mode.
 
 `pnpm build && pnpm screenshots` regenerates the screenshots in this README
-from the demo seed.
+from the demo seed. `pnpm icons` makes the favicon and app icons from the mark in
+`src/lib/brand.ts`.

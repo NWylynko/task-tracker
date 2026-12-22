@@ -1,0 +1,55 @@
+# Fails a pull request that changes how CI works (.github/** or the secret
+# scan's config) until someone who has reviewed that change adds the
+# `workflows-reviewed` label. Otherwise a PR could give itself a token that
+# can write, or drop the secret scan, and still merge on green checks.
+#
+# pull_request_target runs main's copy of this file, so a PR can't edit or
+# delete its own guard. That event is only safe because nothing here checks
+# out or runs the PR's code: never add a step that does.
+name: Workflow guard
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+concurrency:
+  group: workflow-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  workflows-reviewed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: CI changes carry the workflows-reviewed label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          set -euo pipefail
+          # The API lists at most 3,000 files.
+          if [ "$CHANGED_FILES" -ge 3000 ]; then
+            echo "::error::#$PR changes too many files to check."
+            exit 1
+          fi
+          files="$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')"
+          guarded="$(grep -E '^(\.github/|\.gitleaks)' <<<"$files" || true)"
+          if [ -z "$guarded" ]; then
+            echo "No CI file changed."
+            exit 0
+          fi
+          printf 'CI files changed:\n%s\n' "$guarded"
+          labels="$(gh api "repos/$REPO/pulls/$PR" --jq '.labels[].name')"
+          if grep -qxF workflows-reviewed <<<"$labels"; then
+            echo "The workflows-reviewed label is on."
+            exit 0
+          fi
+          echo "::error::#$PR changes CI files without the workflows-reviewed label. Whoever reviews that change adds it, and this check runs again by itself."
+          exit 1

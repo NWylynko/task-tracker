@@ -1,5 +1,5 @@
 {
-  "id": "8db33e94-c3fc-4ce7-9001-b07ad505e695",
+  "id": "4f6d489d-27cf-4524-9432-35d8879f8046",
   "prevId": "c88d06b9-2a11-4b07-8225-e9bb04cb85c8",
   "version": "7",
   "dialect": "postgresql",
@@ -1201,13 +1201,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "owner": {
-          "name": "owner",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "hold_kind": {
           "name": "hold_kind",
           "type": "hold_kind",
@@ -1583,6 +1576,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::text[]"
+        },
+        "website": {
+          "name": "website",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "next_number": {
           "name": "next_number",

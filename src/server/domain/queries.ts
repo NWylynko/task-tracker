@@ -144,6 +144,10 @@ export type ItemSummary = {
 export type QuestionView = {
   number: number;
   body: string;
+  /** Ready-made answers to pick from; empty for a plain question. */
+  options: string[];
+  /** The asker's pick among `options`, counted from 1. */
+  recommended: number | null;
   askedBy: string;
   askedByKind: ActorKind;
   askedAt: Date;
@@ -611,8 +615,16 @@ export type ProjectView = {
   name: string;
   description: string;
   repos: string[];
+  website: string | null;
   archived: boolean;
 };
+
+/** How long the project view keeps showing Live items by default. */
+export const LIVE_WITHIN_DAYS = 14;
+
+function liveCutoff(days: number): Date {
+  return new Date(Date.now() - days * 86_400_000);
+}
 
 /** A project's items grouped by stage, held items excluded. */
 export async function projectBoard(
@@ -639,11 +651,10 @@ export async function projectBoard(
     rank = match.rank;
   }
   const liveWithinDays =
-    options.liveWithinDays === undefined ? 14 : options.liveWithinDays;
-  const cutoff =
-    liveWithinDays === null
-      ? null
-      : new Date(Date.now() - liveWithinDays * 86_400_000);
+    options.liveWithinDays === undefined
+      ? LIVE_WITHIN_DAYS
+      : options.liveWithinDays;
+  const cutoff = liveWithinDays === null ? null : liveCutoff(liveWithinDays);
   const visible = cutoff
     ? or(ne(items.status, "live"), gte(items.statusChangedAt, cutoff))
     : undefined;
@@ -686,6 +697,7 @@ export async function projectBoard(
       name: project.name,
       description: project.description,
       repos: project.repos,
+      website: project.website,
       archived: project.archivedAt !== null,
     },
     groups: STAGES.map((stage) => ({
@@ -697,6 +709,48 @@ export async function projectBoard(
     })),
     held,
   };
+}
+
+/**
+ * The tickets before and after one in its project's default order: the
+ * project view without filters, read top to bottom. The ticket itself always
+ * has a place, even when the view leaves it out (held, or Live for longer
+ * than the window).
+ */
+export async function itemNeighbours(
+  tx: Executor,
+  rawKey: string,
+): Promise<{ previous: string | null; next: string | null }> {
+  const { projectKey, number } = parseItemKey(rawKey);
+  const rows = await tx
+    .select({ number: items.number })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(
+      and(
+        eq(projects.key, projectKey),
+        or(
+          eq(items.number, number),
+          and(
+            isNull(items.holdKind),
+            or(
+              ne(items.status, "live"),
+              gte(items.statusChangedAt, liveCutoff(LIVE_WITHIN_DAYS)),
+            ),
+          ),
+        ),
+      ),
+    )
+    // The status enum is declared in pipeline order.
+    .orderBy(asc(items.status), asc(PRIORITY_ORDER), desc(items.updatedAt));
+  const index = rows.findIndex((row) => row.number === number);
+  const keyAt = (at: number) => {
+    const row = rows[at];
+    return row ? formatKey(projectKey, row.number) : null;
+  };
+  return index === -1
+    ? { previous: null, next: null }
+    : { previous: keyAt(index - 1), next: keyAt(index + 1) };
 }
 
 /* --------------------------------------------------------------- projects */
@@ -765,6 +819,7 @@ export async function listProjects(
       name: project.name,
       description: project.description,
       repos: project.repos,
+      website: project.website,
       archived: project.archivedAt !== null,
       counts: byStatus,
       held: held.find((row) => row.projectId === project.id)?.value ?? 0,
@@ -1009,6 +1064,8 @@ export async function getItemDetail(
     questions: questionRows.map((question) => ({
       number: question.number,
       body: question.body,
+      options: question.options,
+      recommended: question.recommended,
       askedBy: question.askedByName,
       askedByKind: question.askedByKind,
       askedAt: question.createdAt,
