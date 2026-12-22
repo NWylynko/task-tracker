@@ -66,7 +66,10 @@ test("a project's card and header link to its repos and website", async ({
   }
 
   // The rest of the card still opens the project.
-  await main.locator('[data-slot="card"]').filter({ has: card }).click();
+  await main
+    .locator('[data-slot="card"]')
+    .filter({ has: page.getByRole("link", { name: `${name} ${key}` }) })
+    .click();
   await expect(page).toHaveURL(new RegExp(`/projects/${key}$`));
 
   // Clearing the website removes its link.
