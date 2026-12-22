@@ -64,7 +64,7 @@ export function ClaimCard({
           claim.stale ? "text-muted-foreground" : "text-emerald-500",
         )}
       />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 wrap-anywhere">
         <p className="font-medium" data-testid="claimed-by">
           {claim.agent}
         </p>
@@ -91,7 +91,7 @@ export function ClaimCard({
           </Button>
         </AlertDialogTrigger>
         <AlertDialogContent>
-          <AlertDialogHeader>
+          <AlertDialogHeader className="wrap-anywhere">
             <AlertDialogTitle>
               Release {claim.agent}&apos;s claim?
             </AlertDialogTitle>

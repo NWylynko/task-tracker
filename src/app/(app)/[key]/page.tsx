@@ -56,6 +56,7 @@ import {
   listLabels,
 } from "@/server/domain/queries";
 import { readyToFinish } from "@/server/domain/umbrella";
+import { cn } from "@/lib/utils";
 
 export async function generateMetadata({
   params,
@@ -146,11 +147,12 @@ async function Item({
           {item.hold ? (
             <Alert
               data-testid="hold-banner"
-              className={
+              className={cn(
+                "wrap-anywhere",
                 item.hold.kind === "canceled"
                   ? "border-destructive/40"
-                  : "border-amber-500/40"
-              }
+                  : "border-amber-500/40",
+              )}
             >
               {item.hold.kind === "parked" ? (
                 <PauseCircleIcon />
@@ -184,7 +186,7 @@ async function Item({
         {/* Questions and the latest progress: first on mobile */}
         <div className="flex flex-col gap-4 empty:hidden lg:col-start-1">
           {item.blockedBy.length > 0 ? (
-            <Alert>
+            <Alert className="wrap-anywhere">
               <OctagonAlertIcon />
               <AlertTitle>Blocked</AlertTitle>
               <AlertDescription>
@@ -237,12 +239,12 @@ async function Item({
                 <span className="font-medium text-foreground">
                   Latest progress
                 </span>
-                <span>
+                <span className="wrap-anywhere">
                   {item.latestProgress.author} ·{" "}
                   <RelativeTime date={item.latestProgress.createdAt} />
                 </span>
                 {item.latestProgress.workRef ? (
-                  <span className="ml-auto font-mono">
+                  <span className="ml-auto font-mono wrap-anywhere">
                     {item.latestProgress.workRef}
                   </span>
                 ) : null}
@@ -287,7 +289,7 @@ async function Item({
           <Section title="Branches and PRs">
             <WorkRecords itemKey={item.key} records={item.workRecords} />
           </Section>
-          <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          <div className="flex flex-col gap-0.5 text-xs wrap-anywhere text-muted-foreground">
             <p>
               Created by {item.createdBy} <RelativeTime date={item.createdAt} />
             </p>
@@ -396,7 +398,7 @@ async function Item({
                       key={question.number}
                       className="rounded-lg border p-3 text-sm"
                     >
-                      <p className="mb-1 text-xs text-muted-foreground">
+                      <p className="mb-1 text-xs wrap-anywhere text-muted-foreground">
                         <span className="font-medium text-foreground">
                           Q{question.number}
                         </span>{" "}
@@ -406,7 +408,7 @@ async function Item({
                       {question.state === "answered" &&
                       question.answer !== null ? (
                         <div className="mt-2 border-l-2 border-emerald-500/60 pl-3">
-                          <p className="mb-1 text-xs text-muted-foreground">
+                          <p className="mb-1 text-xs wrap-anywhere text-muted-foreground">
                             Answered by {question.answeredBy}
                             {question.answeredAt ? (
                               <>
@@ -423,7 +425,7 @@ async function Item({
                           />
                         </div>
                       ) : (
-                        <p className="mt-2 text-xs text-muted-foreground">
+                        <p className="mt-2 text-xs wrap-anywhere text-muted-foreground">
                           Withdrawn by {question.withdrawnBy}:{" "}
                           {question.withdrawnReason}
                         </p>

@@ -57,8 +57,8 @@ async function History({
   });
   return (
     <>
-      <div>
-        <h1 className="text-lg font-semibold break-words">{agent}</h1>
+      <div className="wrap-anywhere">
+        <h1 className="text-lg font-semibold">{agent}</h1>
         <p className="text-sm text-muted-foreground">
           Everything it did via {connection.name}
           {connection.revoked ? " (revoked)" : ""}, newest first.
@@ -107,7 +107,7 @@ function Entry({ entry }: { entry: AgentHistoryEntry }) {
         />
       </div>
       {entry.type === "activity" ? (
-        <p className="text-muted-foreground">
+        <p className="wrap-anywhere text-muted-foreground">
           {describeActivity(entry.kind, entry.data)}
         </p>
       ) : (

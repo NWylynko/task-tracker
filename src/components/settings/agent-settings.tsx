@@ -240,7 +240,7 @@ function SeenAgentList({
               pathname: `/settings/agents/${connectionId}`,
               query: { agent: agent.name },
             }}
-            className="min-w-0 break-words underline-offset-4 hover:underline"
+            className="min-w-0 wrap-anywhere underline-offset-4 hover:underline"
           >
             {agent.name}
           </Link>
@@ -273,7 +273,7 @@ export function AgentConnections({
           className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm"
         >
           <BotIcon className="size-4 text-muted-foreground" aria-hidden />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 wrap-anywhere">
             <p className="font-medium">{connection.name}</p>
             <p className="text-muted-foreground">
               {connection.clientName} · approved{" "}
@@ -294,7 +294,7 @@ export function AgentConnections({
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
-              <AlertDialogHeader>
+              <AlertDialogHeader className="wrap-anywhere">
                 <AlertDialogTitle>Revoke {connection.name}?</AlertDialogTitle>
                 <AlertDialogDescription>
                   Its tokens stop working immediately. To use the tracker again,

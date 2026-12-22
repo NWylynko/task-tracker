@@ -57,7 +57,7 @@ export function TitleEditor({
     );
   }
   return (
-    <h1 className="text-xl font-semibold text-balance">
+    <h1 className="text-xl font-semibold text-balance wrap-anywhere">
       <button
         type="button"
         className="w-full cursor-text rounded-md text-left hover:bg-muted/60"

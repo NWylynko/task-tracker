@@ -92,14 +92,14 @@ async function ProjectCards() {
                 href={`/projects/${project.key}`}
                 className="flex items-baseline gap-2 outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
               >
-                <span className="min-w-0 break-words">{project.name}</span>
+                <span className="min-w-0 wrap-anywhere">{project.name}</span>
                 <span className="font-mono text-xs font-normal text-muted-foreground">
                   {project.key}
                 </span>
               </Link>
             </CardTitle>
             {project.description ? (
-              <CardDescription className="line-clamp-2">
+              <CardDescription className="line-clamp-2 wrap-anywhere">
                 {project.description}
               </CardDescription>
             ) : null}
