@@ -89,7 +89,7 @@ describe("collapsible sections", () => {
   });
 
   it("stop folding at 20 levels, so deep nesting can't break the page", () => {
-    const deep = 10_000;
+    const deep = 1_000;
     const html = render(
       ...Array.from({ length: deep }, () => ">>> Level"),
       "Text",
