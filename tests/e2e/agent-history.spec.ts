@@ -51,6 +51,9 @@ test("Settings lists the agents seen on a connection, with their history (TT-10)
   // Only builder's own actions.
   await expect(history).not.toContainText("created it");
 
-  await history.getByRole("link", { name: String(ticket) }).first().click();
+  await history
+    .getByRole("link", { name: String(ticket) })
+    .first()
+    .click();
   await expect(page).toHaveURL(new RegExp(`/${String(ticket)}$`));
 });
