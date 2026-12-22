@@ -27,6 +27,7 @@ import {
   type WorkChip,
   type WorkRecordView,
 } from "@/server/domain/queries";
+import { finishNote } from "@/server/domain/umbrella";
 import type { StackNode } from "@/server/domain/work";
 import { formatSize, type AttachmentView } from "@/server/domain/attachments";
 import type { UploadGrant } from "@/server/domain/attachment-uploads";
@@ -632,6 +633,8 @@ export function itemMarkdown(
 
   if (item.children.length > 0) {
     out.push("", "## Sub-items", itemList(item.children, ""));
+    const note = finishNote(item);
+    if (note) out.push("", note);
   }
 
   if (item.relations.length > 0 || item.blockedBy.length > 0) {

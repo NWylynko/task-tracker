@@ -1,4 +1,9 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type BrowserContext,
+  type Page,
+} from "@playwright/test";
 import { E2E_PORT, OWNER_EMAIL, STUB_URL } from "./support/settings";
 
 export async function accessToken(
@@ -20,6 +25,20 @@ export function uniqueKey(prefix = "E") {
   return key;
 }
 
+/** Signs a browser context in as the owner, as Cloudflare Access would. */
+export async function signInOwner(context: BrowserContext) {
+  await context.addCookies([
+    {
+      name: "CF_Authorization",
+      value: await accessToken(),
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+}
+
 /**
  * Every page starts signed in, as Cloudflare Access would leave it, and any
  * Content Security Policy violation fails the test.
@@ -32,16 +51,7 @@ export const test = base.extend({
         violations.push(message.text());
       }
     });
-    await context.addCookies([
-      {
-        name: "CF_Authorization",
-        value: await accessToken(),
-        domain: "127.0.0.1",
-        path: "/",
-        httpOnly: true,
-        sameSite: "Lax",
-      },
-    ]);
+    await signInOwner(context);
     await use(context);
     expect(violations, "Content Security Policy violations").toEqual([]);
   },

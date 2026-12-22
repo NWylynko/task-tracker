@@ -56,6 +56,28 @@ test("attaching from a phone", async ({ page }) => {
   expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 });
 
+// Runs at the phone's width and a desktop one (TT-31).
+for (const width of [390, 1280]) {
+  test(`the header separator sits beside the sidebar button at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    const header = page.locator("header");
+    const button = await header
+      .getByRole("button", { name: "Toggle Sidebar" })
+      .boundingBox();
+    const line = await header.locator('[data-slot="separator"]').boundingBox();
+    if (!button || !line) throw new Error("header not rendered");
+    // A short vertical line, right of the button and centred on it.
+    expect(line.width).toBeCloseTo(1, 1);
+    expect(line.height).toBeCloseTo(16, 1);
+    expect(line.x).toBeGreaterThanOrEqual(button.x + button.width);
+    const centre = (box: typeof line) => box.y + box.height / 2;
+    expect(Math.abs(centre(line) - centre(button))).toBeLessThanOrEqual(0.5);
+  });
+}
+
 test("opening In progress from the phone sidebar", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Toggle Sidebar" }).click();

@@ -78,6 +78,7 @@ import {
 } from "@/server/domain/questions";
 import { addLink, removeLink } from "@/server/domain/links";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
+import { claimInsteadNote, finishNote } from "@/server/domain/umbrella";
 import { getStack, getStackInput, recordWork } from "@/server/domain/work";
 import { logger } from "@/server/logger";
 import { readGuide, SKILL_VERSION } from "./guide";
@@ -423,7 +424,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Find work",
       description:
-        "Tickets ready to pick up: in todo, unclaimed, not held, no open questions and not blocked by an unfinished `blocks` relation. Highest priority first, then oldest. Claim one with claim_item before starting.",
+        "Tickets ready to pick up: in todo, unclaimed, not held, no open questions, not blocked by an unfinished `blocks` relation and without sub-items (their work is in the sub-items, which are listed themselves). Highest priority first, then oldest. Claim one with claim_item before starting.",
       input: z.object({
         project: projectKeySchema.optional(),
         limit: z.number().int().min(1).max(50).optional(),
@@ -882,7 +883,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Claim an item",
       description:
-        "Claim a ticket under your agent name before you start work on it (one claim per ticket). start: true also moves it to in_progress. Returns the full ticket.",
+        "Claim a ticket under your agent name before you start work on it (one claim per ticket). start: true also moves it to in_progress. Returns the full ticket, with a `note` when its work is in sub-items you should claim instead.",
       input: claimItemInput.extend({
         agent: agentNameSchema.describe(
           "Your agent name, stable for this piece of work (e.g. 'fixer-2'). Required: the claim is held under it.",
@@ -891,6 +892,7 @@ export function registerTools(server: McpServer, connection: Connection) {
       output: itemDetailOut.extend({
         alreadyClaimed: z.boolean(),
         started: z.boolean(),
+        note: z.string().nullable(),
       }),
       annotations: UPSERT,
     },
@@ -902,12 +904,14 @@ export function registerTools(server: McpServer, connection: Connection) {
       const head = result.alreadyClaimed
         ? `${result.key} was already claimed by you.`
         : `Claimed ${result.key} as ${actor.name}${result.started ? " and moved it to in_progress" : ""}.`;
+      const note = claimInsteadNote(detail) ?? finishNote(detail);
       return {
-        text: `${head}\n\n${itemMarkdown(detail, discussion, attachments)}`,
+        text: `${head}${note ? ` ${note}` : ""}\n\n${itemMarkdown(detail, discussion, attachments)}`,
         data: {
           ...toItemDetailOut(detail, discussion, attachments),
           alreadyClaimed: result.alreadyClaimed,
           started: result.started,
+          note,
         },
       };
     },
@@ -939,9 +943,13 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Move an item",
       description:
-        "Move a ticket to another stage (backlog, triaged, todo, in_progress, in_pr, in_review, live), with an optional note. Moves may skip stages or go backwards. Check allowedMoves first; refusals explain why. Moving an unclaimed ticket to in_progress claims it for you unless you pass claim: false (migrations, managers fixing state); moving to live releases the claim.",
+        "Move a ticket to another stage (backlog, triaged, todo, in_progress, in_pr, in_review, live), with an optional note. Moves may skip stages or go backwards. Check allowedMoves first; refusals explain why. Moving an unclaimed ticket to in_progress claims it for you unless you pass claim: false (migrations, managers fixing state); moving to live releases the claim. When that finishes a parent's last sub-item, the `note` says so.",
       input: withAgent(moveItemInput),
-      output: itemStateOut.extend({ from: z.string(), to: z.string() }),
+      output: itemStateOut.extend({
+        from: z.string(),
+        to: z.string(),
+        note: z.string().nullable(),
+      }),
       annotations: WRITE,
     },
     async (args) => {
@@ -952,9 +960,13 @@ export function registerTools(server: McpServer, connection: Connection) {
         result.to === "in_progress" && result.claimedBy === null
           ? ", unclaimed"
           : "";
+      const note =
+        result.to === "live" && detail.parent
+          ? finishNote(await getItemDetail(db(), detail.parent.key, actor))
+          : null;
       return {
-        text: `Moved ${result.key}: ${result.from} → ${result.to}${unclaimed}.\n\n${itemStateMarkdown(detail)}`,
-        data: { ...item, from: result.from, to: result.to },
+        text: `Moved ${result.key}: ${result.from} → ${result.to}${unclaimed}.${note ? ` ${note}` : ""}\n\n${itemStateMarkdown(detail)}`,
+        data: { ...item, from: result.from, to: result.to, note },
       };
     },
   );
