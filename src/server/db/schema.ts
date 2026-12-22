@@ -400,9 +400,14 @@ export const workRecords = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex().on(t.repo, t.branch),
+    // GitHub's repo names ignore case (inRepo in work.ts); Git's branch
+    // names don't.
+    uniqueIndex("work_records_repo_branch_idx").on(
+      sql`lower(${t.repo})`,
+      t.branch,
+    ),
     uniqueIndex("work_records_repo_pr_idx")
-      .on(t.repo, t.prNumber)
+      .on(sql`lower(${t.repo})`, t.prNumber)
       .where(sql`${t.prNumber} IS NOT NULL`),
     index().on(t.itemId),
     index().on(t.stackedOnId),

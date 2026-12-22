@@ -64,7 +64,8 @@ export async function postProgress(
       const matching = records.filter(
         (candidate) =>
           candidate.branch === input.branch &&
-          (!input.repo || candidate.repo === input.repo),
+          (!input.repo ||
+            candidate.repo.toLowerCase() === input.repo.toLowerCase()),
       );
       if (matching.length !== 1) {
         throw new DomainError(

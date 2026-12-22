@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "@/server/db/client";
 import {
@@ -28,6 +28,10 @@ export function workRef(record: {
     : `${record.repo}:${record.branch}`;
 }
 
+/** Whether a record is of this repo: GitHub's repo names ignore case. */
+const inRepo = (repo: string) =>
+  sql`lower(${workRecords.repo}) = lower(${repo})`;
+
 type StackTarget = { repo: string; pr?: number; branch?: string };
 
 /** Parses '#12', 'owner/repo#12', 'owner/repo:branch' or 'branch'. */
@@ -47,7 +51,7 @@ async function findRecord(tx: Executor, target: StackTarget) {
     .from(workRecords)
     .where(
       and(
-        eq(workRecords.repo, target.repo),
+        inRepo(target.repo),
         target.pr !== undefined
           ? eq(workRecords.prNumber, target.pr)
           : eq(workRecords.branch, target.branch ?? ""),
@@ -89,7 +93,8 @@ export type RecordWorkResult = {
 
 /**
  * Creates or updates the work record for (repo, branch) on an item: its PR,
- * state and what it is stacked on (possibly a branch on another ticket).
+ * state and what it is stacked on (possibly a branch on another ticket). The
+ * repo matches in any case, and keeps the spelling it was first recorded with.
  */
 export async function recordWork(
   actor: Actor,
@@ -103,12 +108,7 @@ export async function recordWork(
     const [existing] = await tx
       .select()
       .from(workRecords)
-      .where(
-        and(
-          eq(workRecords.repo, input.repo),
-          eq(workRecords.branch, input.branch),
-        ),
-      )
+      .where(and(inRepo(input.repo), eq(workRecords.branch, input.branch)))
       .for("update");
     if (existing && existing.itemId !== item.id) {
       const [owner] = await tx
@@ -141,10 +141,7 @@ export async function recordWork(
         .select({ id: workRecords.id, branch: workRecords.branch })
         .from(workRecords)
         .where(
-          and(
-            eq(workRecords.repo, input.repo),
-            eq(workRecords.prNumber, input.pr.number),
-          ),
+          and(inRepo(input.repo), eq(workRecords.prNumber, input.pr.number)),
         );
       if (prOwner && prOwner.id !== existing?.id) {
         throw new DomainError(

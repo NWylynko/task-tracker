@@ -217,7 +217,8 @@ A work record is one branch (and its PR) on a ticket. With `record_work`:
   branch.
 
 Records are keyed by `(repo, branch)`, so calling `record_work` again
-updates the same record.
+updates the same record. The repo matches in any case, as on GitHub; the
+branch must match exactly.
 
 ## 7. Stacked PRs
 
