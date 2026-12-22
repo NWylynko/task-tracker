@@ -57,8 +57,9 @@ it. The same code appears; approve it in Settings → Agents.
 
 Each agent passes its own name (such as `fixer-2`) on every change, and the
 history shows it with the connection it came through ("fixer-2 via laptop").
-Settings → Agents lists the connections, with when each was last used, and
-revokes them; a revoked agent's next call fails.
+Settings → Agents lists the connections, with when each was last used and the
+agent names seen on it (each links to what that agent did), and revokes them; a
+revoked agent's next call fails.
 
 **What agents get:**
 

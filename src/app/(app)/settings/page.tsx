@@ -14,6 +14,7 @@ import { commitUrl, currentBuild } from "@/lib/build-info";
 import { listConnections } from "@/server/auth/agents/connections";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
+import { agentsByConnection } from "@/server/domain/agent-history";
 import { listLabels, listProjects } from "@/server/domain/queries";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -141,12 +142,21 @@ async function Labels() {
 async function Connections() {
   await getOwner();
   const connections = await listConnections();
+  const agents = await agentsByConnection(
+    db(),
+    connections.map((connection) => connection.id),
+  );
   return (
     <AgentConnections
       connections={connections.map((connection) => ({
         ...connection,
         approvedAt: connection.approvedAt.toISOString(),
         lastUsedAt: connection.lastUsedAt?.toISOString() ?? null,
+        agents: (agents.get(connection.id) ?? []).map((agent) => ({
+          ...agent,
+          firstSeen: agent.firstSeen.toISOString(),
+          lastSeen: agent.lastSeen.toISOString(),
+        })),
       }))}
     />
   );
