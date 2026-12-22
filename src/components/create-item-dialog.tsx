@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { createItemAction } from "@/app/(app)/actions";
+import { AttachmentProvider } from "@/components/attachments/use-attachment-uploads";
 import { PriorityIcon, TypeIcon } from "@/components/item-meta";
+import { MarkdownEditor } from "@/components/markdown-editor";
 import { PRIORITY_META, TYPE_META } from "@/lib/display";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +19,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldTitle,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -27,7 +34,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   ITEM_PRIORITIES,
@@ -35,10 +41,12 @@ import {
   type ItemPriority,
   type ItemType,
 } from "@/lib/enums";
+import type { AttachmentSettings } from "@/lib/uploads";
 import { useAction } from "@/lib/use-action";
 
 type Props = {
   projects: { key: string; name: string }[];
+  attachmentSettings: AttachmentSettings;
   defaultProject?: string | undefined;
   parent?: string | undefined;
   trigger?: ReactNode;
@@ -54,6 +62,7 @@ const START_STATUSES = [
 
 export function CreateItemDialog({
   projects,
+  attachmentSettings,
   defaultProject,
   parent,
   trigger,
@@ -73,9 +82,14 @@ export function CreateItemDialog({
   const [status, setStatus] = useState<
     (typeof START_STATUSES)[number]["value"]
   >(parent ? "triaged" : "backlog");
+  /** Files uploaded in this dialog; Create attaches the ones still used. */
+  const [uploads, setUploads] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const { pending, run } = useAction();
+  const ready = !pending && !uploading && title.trim() !== "" && project !== "";
 
   async function submit() {
+    if (!ready) return;
     const created = await run(() =>
       createItemAction({
         project,
@@ -84,6 +98,7 @@ export function CreateItemDialog({
         type,
         priority,
         status,
+        uploads: uploads.filter((id) => description.includes(id)),
         ...(parent ? { parent } : {}),
       }),
     );
@@ -98,6 +113,7 @@ export function CreateItemDialog({
       });
       setTitle("");
       setDescription("");
+      setUploads([]);
       setProject(null);
       setOpen(false);
     }
@@ -106,7 +122,8 @@ export function CreateItemDialog({
   return (
     <Dialog open={isOpen} onOpenChange={setOpen}>
       {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
-      <DialogContent className="sm:max-w-xl">
+      {/* Scrolls: an image's preview can be taller than the window. */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -239,27 +256,30 @@ export function CreateItemDialog({
               </Field>
             </div>
             <Field>
-              <FieldLabel htmlFor="item-description">Description</FieldLabel>
-              <Textarea
-                id="item-description"
-                value={description}
-                onChange={(event) => {
-                  setDescription(event.target.value);
-                }}
-                rows={6}
-                placeholder="Markdown. Steps to reproduce, context, links…"
-                className="font-mono text-sm"
-              />
+              <FieldTitle aria-hidden>Description</FieldTitle>
+              {/* Its own provider: on an item's page the surrounding one
+                  would attach a sub-item's files to the parent. */}
+              <AttachmentProvider itemKey={null} settings={attachmentSettings}>
+                <MarkdownEditor
+                  label="Description"
+                  value={description}
+                  onChange={setDescription}
+                  rows={6}
+                  placeholder="Markdown. Steps to reproduce, context, links…"
+                  attachments
+                  onUploadingChange={setUploading}
+                  onUploaded={(id) => {
+                    setUploads((ids) => [...ids, id]);
+                  }}
+                />
+              </AttachmentProvider>
             </Field>
           </FieldGroup>
           <DialogFooter className="items-center">
             <span className="mr-auto hidden text-xs text-muted-foreground sm:inline">
               <Kbd>⌘</Kbd> <Kbd>Enter</Kbd> to create
             </span>
-            <Button
-              type="submit"
-              disabled={pending || title.trim() === "" || !project}
-            >
+            <Button type="submit" disabled={!ready}>
               Create
             </Button>
           </DialogFooter>

@@ -10,12 +10,12 @@ import { db } from "@/server/db/client";
 import type { Actor } from "@/server/domain/actor";
 import {
   attachmentLimits,
+  checkAttachmentTarget,
   createAttachment,
   type AttachmentView,
 } from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
 import { itemKeySchema } from "@/server/domain/inputs";
-import { findItemId } from "@/server/domain/item-store";
 import { parseInput } from "@/server/domain/mutation";
 import { objectStore } from "@/server/storage/object-store";
 
@@ -40,7 +40,7 @@ const IDLE_MS = 60_000;
 /** At most this many uploads in flight at once (bounds memory). */
 const MAX_SESSIONS = 6;
 
-type Uploaded = AttachmentView & { key: string };
+type Uploaded = AttachmentView & { key: string | null };
 
 type Session = {
   id: string;
@@ -85,7 +85,8 @@ function keepAlive(session: Session) {
 }
 
 export const startUploadInput = z.object({
-  key: itemKeySchema,
+  /** Left out by the create dialog, whose item doesn't exist yet. */
+  key: itemKeySchema.optional(),
   filename: z.string().max(1_000),
   contentType: z.string().max(200),
   size: z.number().int().positive(),
@@ -93,8 +94,9 @@ export const startUploadInput = z.object({
 });
 
 /**
- * Checks what can be checked up front (storage on, item exists, type and
- * size within limits) and opens an upload. The bytes follow in chunks.
+ * Checks what can be checked up front (storage on, item exists if one is
+ * named, type and size within limits) and opens an upload. The bytes follow
+ * in chunks.
  */
 export async function startUpload(
   actor: Actor,
@@ -126,7 +128,7 @@ export async function startUpload(
       { hint: "Compress or trim it, then try again." },
     );
   }
-  await findItemId(db(), input.key);
+  await checkAttachmentTarget(db(), actor, input);
   if (sessions().size >= MAX_SESSIONS) {
     throw new DomainError("conflict", "Too many uploads are running.", {
       hint: "Wait for one to finish, then try again.",
@@ -135,7 +137,7 @@ export async function startUpload(
 
   const pipe = new TransformStream<Uint8Array, Uint8Array>();
   const result = createAttachment(actor, {
-    key: input.key,
+    ...(input.key ? { key: input.key } : {}),
     filename: input.filename,
     contentType,
     size: input.size,

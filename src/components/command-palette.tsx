@@ -31,6 +31,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import type { ItemStatus } from "@/lib/enums";
 import { rememberTrail } from "@/lib/item-trail";
+import type { AttachmentSettings } from "@/lib/uploads";
 
 type Result = {
   key: string;
@@ -40,7 +41,13 @@ type Result = {
 };
 type Project = { key: string; name: string };
 
-export function CommandPalette({ projects }: { projects: Project[] }) {
+export function CommandPalette({
+  projects,
+  attachmentSettings,
+}: {
+  projects: Project[];
+  attachmentSettings: AttachmentSettings;
+}) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
@@ -252,6 +259,7 @@ export function CommandPalette({ projects }: { projects: Project[] }) {
       </CommandDialog>
       <CreateItemDialog
         projects={projects}
+        attachmentSettings={attachmentSettings}
         defaultProject={currentProject}
         open={creating}
         onOpenChange={setCreating}

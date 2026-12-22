@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { loadBoardFilters } from "@/lib/board-filters";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
+import { attachmentSettings } from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
 import { allowedMoves } from "@/server/domain/pipeline";
 import {
@@ -124,6 +125,7 @@ async function Board({
             key: projectKey,
             name,
           }))}
+          attachmentSettings={attachmentSettings()}
           defaultProject={board.project.key}
           trigger={
             <Button size="sm" className="gap-1.5">

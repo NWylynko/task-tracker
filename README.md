@@ -362,7 +362,10 @@ Deleting the PVC deletes the files, so keep a backup until you're sure.
   owner only, never through presigned or public URLs, with their stored
   type, `nosniff`, `Content-Disposition: inline` and a sandboxing Content
   Security Policy, so a file opened on its own can't run script in the
-  tracker's origin.
+  tracker's origin. A file added while creating an item belongs to no item
+  until Create attaches it, once, in the same transaction; only the owner can
+  upload one, agents can't read it, and one left unused is deleted by the
+  first upload made more than a day later.
 - **The repository** is public and holds no secrets; gitleaks scans every
   push. The S3 keys in docker-compose, CI and the tests are throwaway
   dev-only values for a local server.

@@ -44,7 +44,10 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
-import { attachmentLimits, listAttachments } from "@/server/domain/attachments";
+import {
+  attachmentSettings,
+  listAttachments,
+} from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
 import { isItemKey } from "@/server/domain/keys";
 import {
@@ -53,7 +56,6 @@ import {
   listLabels,
 } from "@/server/domain/queries";
 import { readyToFinish } from "@/server/domain/umbrella";
-import { objectStore } from "@/server/storage/object-store";
 
 export async function generateMetadata({
   params,
@@ -114,17 +116,14 @@ async function Item({
     listAttachments(tx, item.key),
     itemNeighbours(tx, item.key),
   ]);
-  const attachmentSettings = {
-    enabled: objectStore() !== null,
-    limits: attachmentLimits(),
-  };
+  const uploadSettings = attachmentSettings();
   const open = item.questions.filter((question) => question.state === "open");
   const settled = item.questions.filter(
     (question) => question.state !== "open",
   );
 
   return (
-    <AttachmentProvider itemKey={item.key} settings={attachmentSettings}>
+    <AttachmentProvider itemKey={item.key} settings={uploadSettings}>
       <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-6 px-3 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:grid-rows-[auto_auto_1fr]">
         {/* Header */}
         <div className="flex flex-col gap-3 lg:col-start-1">
@@ -312,6 +311,7 @@ async function Item({
             action={
               <CreateItemDialog
                 projects={[{ key: item.projectKey, name: item.projectKey }]}
+                attachmentSettings={uploadSettings}
                 defaultProject={item.projectKey}
                 parent={item.key}
                 trigger={

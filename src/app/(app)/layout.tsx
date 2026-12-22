@@ -13,6 +13,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
+import { attachmentSettings } from "@/server/domain/attachments";
 import { listProjects } from "@/server/domain/queries";
 
 async function Palette() {
@@ -21,6 +22,7 @@ async function Palette() {
   return (
     <CommandPalette
       projects={projects.map(({ key, name }) => ({ key, name }))}
+      attachmentSettings={attachmentSettings()}
     />
   );
 }
@@ -36,7 +38,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <SidebarTrigger className="-ml-1" />
           <Separator
             orientation="vertical"
-            className="mr-1 data-[orientation=vertical]:h-4"
+            className="mr-1 data-vertical:h-4 data-vertical:self-center"
           />
           <Suspense fallback={<Skeleton className="h-8 w-64" />}>
             <Palette />

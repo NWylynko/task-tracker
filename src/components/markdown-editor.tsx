@@ -33,6 +33,7 @@ export function MarkdownEditor({
   className,
   attachments = false,
   onUploadingChange,
+  onUploaded,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -46,6 +47,8 @@ export function MarkdownEditor({
   /** Allow pasting, dropping and picking files (see AttachmentProvider). */
   attachments?: boolean;
   onUploadingChange?: (uploading: boolean) => void;
+  /** Called with each stored attachment's id. */
+  onUploaded?: (id: string) => void;
 }) {
   const [tab, setTab] = useState("write");
   const [dragging, setDragging] = useState(false);
@@ -58,6 +61,7 @@ export function MarkdownEditor({
     onChange,
     textarea,
     onUploadingChange,
+    onUploaded,
   });
   return (
     <Tabs value={tab} onValueChange={setTab} className={cn("gap-2", className)}>
