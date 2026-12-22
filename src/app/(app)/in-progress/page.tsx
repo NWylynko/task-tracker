@@ -2,6 +2,7 @@ import { ActivityIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ItemRow } from "@/components/board/item-row";
+import { ItemList } from "@/components/item-list";
 import { StatusIcon } from "@/components/item-meta";
 import {
   Empty,
@@ -81,7 +82,7 @@ async function InProgressGroups() {
           Nothing here.
         </p>
       ) : (
-        <ul>
+        <ItemList>
           {group.items.map((item) => (
             <ItemRow
               key={item.id}
@@ -89,7 +90,7 @@ async function InProgressGroups() {
               project={{ key: item.projectKey, name: item.projectName }}
             />
           ))}
-        </ul>
+        </ItemList>
       )}
     </section>
   ));

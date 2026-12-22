@@ -3,6 +3,7 @@
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { markdownComponents } from "@/components/markdown-components";
+import { remarkCollapsible } from "@/lib/collapsible";
 import {
   kindFromName,
   remarkAttachments,
@@ -21,6 +22,7 @@ export function MarkdownPreview({ source }: { source: string }) {
       <Markdown
         remarkPlugins={[
           remarkGfm,
+          remarkCollapsible,
           remarkItemKeys,
           [remarkAttachments, { kindOf: previewKind }],
         ]}

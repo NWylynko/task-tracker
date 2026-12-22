@@ -1,6 +1,6 @@
 {
-  "id": "67f006d3-700a-4145-8d14-9578a2087a43",
-  "prevId": "8db33e94-c3fc-4ce7-9001-b07ad505e695",
+  "id": "75d449fa-5712-4a9d-af93-9b4faa6472b8",
+  "prevId": "4f6d489d-27cf-4524-9432-35d8879f8046",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1201,19 +1201,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "owner": {
-          "name": "owner",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "rank": {
-          "name": "rank",
-          "type": "numeric",
-          "primaryKey": false,
-          "notNull": false
-        },
         "hold_kind": {
           "name": "hold_kind",
           "type": "hold_kind",
@@ -1361,28 +1348,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "items_project_id_rank_idx": {
-          "name": "items_project_id_rank_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "rank",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"items\".\"rank\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1612,20 +1577,18 @@
           "notNull": true,
           "default": "'{}'::text[]"
         },
+        "website": {
+          "name": "website",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "next_number": {
           "name": "next_number",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 1
-        },
-        "ordering": {
-          "name": "ordering",
-          "type": "project_ordering",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'priority'"
         },
         "archived_at": {
           "name": "archived_at",
@@ -1704,6 +1667,19 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "options": {
+          "name": "options",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "recommended": {
+          "name": "recommended",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "asked_by_kind": {
           "name": "asked_by_kind",
@@ -1874,6 +1850,10 @@
         "questions_answered_or_withdrawn": {
           "name": "questions_answered_or_withdrawn",
           "value": "NOT (\"questions\".\"answer\" IS NOT NULL AND \"questions\".\"withdrawn_at\" IS NOT NULL)"
+        },
+        "questions_recommended_is_an_option": {
+          "name": "questions_recommended_is_an_option",
+          "value": "\"questions\".\"recommended\" IS NULL OR \"questions\".\"recommended\" BETWEEN 1 AND cardinality(\"questions\".\"options\")"
         }
       },
       "isRLSEnabled": false
@@ -3636,14 +3616,6 @@
         "bug",
         "feature",
         "improvement"
-      ]
-    },
-    "public.project_ordering": {
-      "name": "project_ordering",
-      "schema": "public",
-      "values": [
-        "priority",
-        "rank"
       ]
     },
     "public.relation_kind": {

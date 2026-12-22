@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { parseEnv as parseEnvFile } from "node:util";
 import { describe, expect, it } from "vitest";
+import { DEV_S3 } from "../../tests/support/s3";
 import { parseEnv, s3Settings } from "./env";
 
 const base = {
@@ -25,6 +29,14 @@ describe("parseEnv", () => {
     expect(() =>
       parseEnv({ ...base, CF_ACCESS_AUD: undefined, AUTH_DEV_BYPASS: "true" }),
     ).not.toThrow();
+  });
+
+  it("refuses an empty Access audience, even with the dev bypass on", () => {
+    for (const AUTH_DEV_BYPASS of ["false", "true"]) {
+      expect(() =>
+        parseEnv({ ...base, CF_ACCESS_AUD: "", AUTH_DEV_BYPASS }),
+      ).toThrow(/CF_ACCESS_AUD/);
+    }
   });
 
   it("refuses the dev bypass in production", () => {
@@ -95,5 +107,29 @@ describe("attachment storage settings", () => {
     expect(() => parseEnv({ ...base, ...s3, S3_BUCKET: "Bad_Bucket" })).toThrow(
       /S3_BUCKET/,
     );
+  });
+});
+
+describe(".env.example", () => {
+  const example = readFileSync(
+    path.resolve(import.meta.dirname, "../../.env.example"),
+    "utf8",
+  );
+
+  it("works as .env.local without any edits", () => {
+    const env = parseEnv(parseEnvFile(example));
+    expect(env.AUTH_DEV_BYPASS).toBe(true);
+    expect(s3Settings(env)).toBeNull();
+  });
+
+  it("turns attachments on with the S3 lines uncommented and the dev keys", () => {
+    const edited = example
+      .replace(/^# (?=S3_\w+=)/gm, "")
+      .replace(/^S3_ACCESS_KEY_ID=$/m, `$&${DEV_S3.accessKeyId}`)
+      .replace(/^S3_SECRET_ACCESS_KEY=$/m, `$&${DEV_S3.secretAccessKey}`);
+    expect(s3Settings(parseEnv(parseEnvFile(edited)))).toMatchObject({
+      bucket: "tracker-attachments",
+      accessKeyId: DEV_S3.accessKeyId,
+    });
   });
 });

@@ -48,6 +48,7 @@ import {
   rankItemInput,
   triageItemInput,
   updateItemInput,
+  websiteSchema,
   withdrawQuestionInput,
 } from "@/server/domain/inputs";
 import {
@@ -404,7 +405,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "List projects",
       description:
-        "Projects with their keys, repos and item counts per stage. Archived projects are left out unless includeArchived is true.",
+        "Projects with their keys, repos, website and item counts per stage. Archived projects are left out unless includeArchived is true.",
       input: z.object({ includeArchived: z.boolean().optional() }),
       output: z.object({ projects: z.array(projectOut) }),
       annotations: READ,
@@ -810,7 +811,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Ask the owner",
       description:
-        "Ask the owner one or more questions on an item. Only ask what blocks correct work; one decision per question, with the options and your recommendation. Open questions keep the item out of todo while it is in backlog or triaged.",
+        "Ask the owner one or more questions on an item. Only ask what blocks correct work; one decision per question. When it is a choice, give the options and the one you recommend, so the owner can answer with one click. Open questions keep the item out of todo while it is in backlog or triaged.",
       input: withAgent(askQuestionsInput),
       output: questionOutput,
       annotations: WRITE,
@@ -860,7 +861,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Relay the owner's answer",
       description:
-        "Record the owner's answer to a question. Use this ONLY to pass on the owner's own words from the current conversation — never your own judgement. The history records that you relayed it.",
+        "Record the owner's answer to a question. Use this ONLY to pass on the owner's own words from the current conversation — never your own judgement. If they picked one of the question's options, pass that option's text. The history records that you relayed it.",
       input: withAgent(answerQuestionInput),
       output: questionOutput,
       annotations: WRITE,
@@ -1260,7 +1261,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Create or update a project",
       description:
-        "Create a project (key, name, optional description and repos) or update one (name, description, repos, ordering, archived). ordering: rank gives the project one strict order (see rank_item) instead of priorities; switch it only when the owner asks. Priorities are kept for switching back. Project keys are 2–10 letters or digits and can't change.",
+        "Create a project (key, name, optional description and repos and website) or update one (name, description, repos, website, ordering, archived). ordering: rank gives the project one strict order (see rank_item) instead of priorities; switch it only when the owner asks. Priorities are kept for switching back. Project keys are 2–10 letters or digits and can't change.",
       input: z.object({
         action: z.enum(["create", "update"]),
         key: projectKeySchema,
@@ -1268,6 +1269,7 @@ export function registerTools(server: McpServer, connection: Connection) {
         description: markdownSchema.optional(),
         repos: z.array(repoSchema).max(20).optional(),
         ordering: orderingSchema.optional(),
+        website: websiteSchema.optional(),
         archived: z
           .boolean()
           .optional()
@@ -1279,6 +1281,7 @@ export function registerTools(server: McpServer, connection: Connection) {
         description: z.string(),
         repos: z.array(z.string()),
         ordering: orderingSchema,
+        website: z.string().nullable(),
         archived: z.boolean(),
       }),
       annotations: UPSERT,
@@ -1299,6 +1302,7 @@ export function registerTools(server: McpServer, connection: Connection) {
           description: project.description,
           repos: project.repos,
           ordering: project.ordering,
+          website: project.website,
           archived: project.archivedAt !== null,
         },
       };
