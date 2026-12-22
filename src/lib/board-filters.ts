@@ -16,6 +16,7 @@ export const boardFilterParsers = {
   ),
   label: parseAsArrayOf(parseAsString).withDefault([]),
   claim: parseAsStringLiteral(["claimed", "unclaimed"] as const),
+  for: parseAsStringLiteral(["owner", "agents"] as const),
   questions: parseAsBoolean.withDefault(false),
   live: parseAsStringLiteral(["all"] as const),
 };

@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.8.0
+version: 1.9.0
 ---
 
 # Working in the task tracker
@@ -143,8 +143,8 @@ The history records that you relayed it.
   `merged` after you merge its PR), all under your own name. Moves, claims,
   edits and new branches or PRs stay with the claimant.
 
-To find work, use `find_work`: tickets in `todo` that are unclaimed, not held,
-without open questions, not blocked by unfinished `blocks` relations and
+To find work, use `find_work`: tickets in `todo` that are unclaimed, not the
+owner's, not held, without open questions, not blocked by unfinished `blocks` relations and
 without sub-items, sorted by priority then age.
 
 **Parents are umbrellas.** Once a ticket has sub-items (canceled ones don't
@@ -160,6 +160,29 @@ meaning it is in `in_review` or later and every work record on it is
 blocks can start from the default branch without waiting for a deploy. An
 open or closed-without-merge record keeps it blocking. `get_item`'s
 `blockedBy` uses the same rule.
+
+**Manual tasks are the owner's.** Some steps only the owner can do: anything
+that needs their accounts, their money, a secret's value or a physical
+action, like setting an environment variable in a dashboard. Never leave such
+a step as a note or a comment, where it is lost once your ticket closes. Give
+each one a ticket of its own:
+
+1. `create_item` with `owner: true` and `status: "todo"`, in the project it
+   belongs to. Title it with the action ("Set `S3_BUCKET` on the production
+   deployment").
+2. Say exactly what to do: where, the name of the variable or setting, and how
+   to check it worked. **Never write a secret's value**, only its name and
+   where it comes from.
+3. `link_items` it to the ticket that needs it: `blocks` (from the manual task
+   to your ticket) if your work can't merge or go live without it, otherwise
+   `related`, and carry on.
+
+The owner sees these on the Manual page and marks them done there, which
+unblocks whatever waited. `find_work` never offers an owner's ticket and
+`claim_item` refuses it. When a ticket you are triaging turns out to be the
+owner's, mark it with `triage_item` or `update_item` (`owner: true`), which
+also releases any claim. Set `owner: false` only when the owner says an agent
+should do it. `search_items` with `owner: true` lists them.
 
 ## 6. Work records
 
@@ -313,6 +336,8 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.9.0**: manual tasks. Record a step only the owner can do as its own
+  ticket with `owner: true`, linked to the ticket that needs it (section 5).
 - **1.8.0**: questions can carry `options` and a `recommended` one, which the
   owner answers with one tap (section 4).
 - **1.7.0**: parents are umbrellas. `find_work` skips a ticket whose work is

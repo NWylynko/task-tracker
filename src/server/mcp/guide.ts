@@ -10,7 +10,7 @@ import path from "node:path";
  */
 
 export const SKILL_NAME = "task-tracker";
-export const SKILL_VERSION = "1.8.0";
+export const SKILL_VERSION = "1.9.0";
 
 let cached: string | undefined;
 
@@ -69,6 +69,10 @@ export const INSTRUCTION_RULES: readonly { rule: string; guide: string }[] = [
   {
     rule: "Park and Cancel are holds (hold_item / lift_hold): they freeze the stage, and held items can't be moved or claimed. Park your own claimed ticket when blocked outside the tracker; suggest cancels to the owner.",
     guide: "Park and Cancel are holds, not stages",
+  },
+  {
+    rule: "Record every step only the owner can do (accounts, secrets, money, physical steps) as its own ticket: create_item with owner: true, then link_items to the ticket that needs it (blocks if it can't merge or go live without it, else related). Don't leave it as a note, and never write a secret's value. Don't work on the owner's tickets.",
+    guide: "**Manual tasks are the owner's.**",
   },
   {
     rule: "answer_question only relays the owner's own words from the current conversation. Withdraw your own questions (withdraw_question) when you find the answer yourself.",

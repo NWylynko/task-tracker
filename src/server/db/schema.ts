@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   customType,
   index,
@@ -166,6 +167,8 @@ export const items = pgTable(
     parentId: uuid().references((): AnyPgColumn => items.id, {
       onDelete: "set null",
     }),
+    /** The owner's to do, by hand: agents skip it (TT-35). */
+    owner: boolean().notNull().default(false),
 
     holdKind: holdKind(),
     holdReason: text(),

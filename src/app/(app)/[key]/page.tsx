@@ -13,7 +13,7 @@ import { Suspense, type ReactNode } from "react";
 import { ItemRow } from "@/components/board/item-row";
 import { CreateItemDialog } from "@/components/create-item-dialog";
 import { ItemList } from "@/components/item-list";
-import { RelativeTime, StatusIcon } from "@/components/item-meta";
+import { OwnerBadge, RelativeTime, StatusIcon } from "@/components/item-meta";
 import { Markdown } from "@/components/markdown";
 import { AttachmentList } from "@/components/attachments/attachment-list";
 import { AttachmentProvider } from "@/components/attachments/use-attachment-uploads";
@@ -137,6 +137,7 @@ async function Item({
             <span>/</span>
             <span className="font-mono text-xs">{item.key}</span>
             <StatusIcon status={item.status} className="ml-1" />
+            <OwnerBadge owner={item.owner} />
             <div className="ml-auto flex items-center gap-1">
               <ItemStepper itemKey={item.key} fallback={neighbours} />
               {item.hold ? null : <HoldMenu itemKey={item.key} />}
@@ -269,6 +270,8 @@ async function Item({
               labels={item.labels}
               allLabels={allLabels.map(({ name, color }) => ({ name, color }))}
               parent={item.parent}
+              owner={item.owner !== null}
+              ownerName={owner.name}
             />
           </div>
           <Section title="Claim">
@@ -276,6 +279,7 @@ async function Item({
               itemKey={item.key}
               status={item.status}
               claim={item.claim}
+              owner={item.owner}
             />
           </Section>
           <Section title="Branches and PRs">

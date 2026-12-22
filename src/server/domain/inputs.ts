@@ -127,6 +127,12 @@ export const createItemInput = z.object({
   parent: itemKeySchema
     .optional()
     .describe("Parent item key, to create a sub-item"),
+  owner: z
+    .boolean()
+    .optional()
+    .describe(
+      "true: only the owner can do this by hand (accounts, secrets, money, physical steps), so agents skip it",
+    ),
   labels: z.array(labelNameSchema).max(20).optional(),
 });
 
@@ -148,6 +154,12 @@ export const updateItemInput = z.object({
     .nullable()
     .optional()
     .describe("Parent key, or null to detach"),
+  owner: z
+    .boolean()
+    .optional()
+    .describe(
+      "true marks it as the owner's to do by hand, so agents skip it (and releases any claim); false hands it back to agents. Unmark only when the owner says so",
+    ),
   labels: z
     .array(labelNameSchema)
     .max(20)
@@ -376,6 +388,12 @@ export const triageItemInput = z.object({
   description: markdownSchema.optional(),
   type: itemTypeSchema.optional(),
   priority: prioritySchema.optional(),
+  owner: z
+    .boolean()
+    .optional()
+    .describe(
+      "true marks it as the owner's to do by hand, so agents skip it (and releases any claim); false hands it back to agents. Unmark only when the owner says so",
+    ),
   labels: z.array(labelNameSchema).max(20).optional(),
   questions: z
     .array(questionSchema)
@@ -413,6 +431,12 @@ export const itemFiltersSchema = z.object({
   labels: z.array(labelNameSchema).optional(),
   claimedBy: z.string().trim().max(64).optional(),
   claimed: z.boolean().optional(),
+  owner: z
+    .boolean()
+    .optional()
+    .describe(
+      "true: only the owner's manual tasks; false: only agents' tickets",
+    ),
   held: z.enum(["exclude", "include", "only"]).optional(),
   hasOpenQuestions: z.boolean().optional(),
   readyToDeploy: z

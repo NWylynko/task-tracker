@@ -22,6 +22,8 @@ export function affectsPage(event: TrackerEvent, pathname: string): boolean {
   if (pathname === "/" || pathname === "/parked" || pathname === "/canceled") {
     return event.type === "project";
   }
+  // Tickets from every project.
+  if (pathname === "/manual" || pathname === "/in-progress") return true;
   if (pathname.startsWith("/settings")) return event.type !== "item";
   return false;
 }

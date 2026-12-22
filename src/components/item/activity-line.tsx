@@ -82,6 +82,15 @@ function describeChanges(changes: Record<string, Change>): ReactNode[] {
           ),
         );
         break;
+      case "owner":
+        parts.push(
+          <span key={field}>
+            {change.to
+              ? "marked it as the owner's to do by hand"
+              : "handed it back to the agents"}
+          </span>,
+        );
+        break;
       default:
         parts.push(
           <span key={field}>
@@ -107,7 +116,12 @@ export function describeActivity(
 ): ReactNode {
   switch (kind) {
     case "created":
-      return <>created it in {stage(data.status)}</>;
+      return (
+        <>
+          created it in {stage(data.status)}
+          {data.owner ? ", for the owner to do by hand" : ""}
+        </>
+      );
     case "updated":
       return join(
         describeChanges((data.changes ?? {}) as Record<string, Change>),

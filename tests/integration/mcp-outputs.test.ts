@@ -208,6 +208,17 @@ describe("MCP tool outputs (TT-5)", () => {
     });
     expect(reversed.changed).toBe(false);
 
+    // Marked as the owner's and handed back (TT-35).
+    expect(
+      await ok("update_item", { key: "OUT-1", owner: true }),
+    ).toMatchObject({ owner: true });
+    expect(
+      await ok("search_items", { project: "OUT", owner: true }),
+    ).toMatchObject({ total: 1, items: [{ key: "OUT-1", owner: true }] });
+    expect(
+      await ok("update_item", { key: "OUT-1", owner: false }),
+    ).toMatchObject({ owner: false });
+
     // Claim and work records: one with a PR, one without, stacked on it.
     await ok("update_item", { key: "OUT-1", priority: "urgent" });
     await ok("claim_item", { key: "OUT-1", agent: "fixer", start: true });

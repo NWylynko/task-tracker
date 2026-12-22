@@ -84,6 +84,7 @@ export function snapshotOf(
     status: item.status,
     holdKind: item.holdKind,
     claimedBy: item.claimedBy,
+    owner: item.owner,
     openQuestions,
   };
 }

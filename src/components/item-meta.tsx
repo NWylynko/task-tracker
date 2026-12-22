@@ -7,6 +7,7 @@ import {
   GitMergeIcon,
   GitPullRequestClosedIcon,
   GitPullRequestIcon,
+  HandIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -191,6 +192,21 @@ export function QuestionBadge({ count }: { count: number }) {
         {count} open question{count === 1 ? "" : "s"} for you
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+/** Marks a ticket the owner does by hand (TT-35). */
+export function OwnerBadge({ owner }: { owner: string | null }) {
+  if (owner === null) return null;
+  return (
+    <Badge
+      variant="outline"
+      className="h-5 max-w-32 gap-1 border-sky-600/40 bg-sky-500/10 px-1.5 text-sky-800 dark:text-sky-300"
+      title={`${owner}'s to do by hand; agents leave it alone`}
+    >
+      <HandIcon className="size-3" aria-hidden />
+      <span className="truncate">{owner}</span>
+    </Badge>
   );
 }
 

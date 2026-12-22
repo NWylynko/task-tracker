@@ -56,6 +56,7 @@ async function Board({
     priority: filters.priority.length ? filters.priority : undefined,
     labels: filters.label.length ? filters.label : undefined,
     claimed: filters.claim === null ? undefined : filters.claim === "claimed",
+    owner: filters.for === null ? undefined : filters.for === "owner",
     hasOpenQuestions: filters.questions || undefined,
   };
   let board;
@@ -132,12 +133,16 @@ async function Board({
           }
         />
       </div>
-      <FilterBar labels={labels.map(({ name, color }) => ({ name, color }))} />
+      <FilterBar
+        labels={labels.map(({ name, color }) => ({ name, color }))}
+        ownerName={owner.name}
+      />
       {total === 0 &&
       (filters.q ||
         filters.type.length ||
         filters.priority.length ||
-        filters.label.length) ? (
+        filters.label.length ||
+        filters.for) ? (
         <p className="px-4 py-6 text-sm text-muted-foreground">
           No items match these filters.
         </p>
@@ -157,6 +162,7 @@ async function Board({
                 status: item.status,
                 holdKind: item.hold?.kind ?? null,
                 claimedBy: item.claim?.agent ?? null,
+                owner: item.owner !== null,
                 openQuestions: item.openQuestions,
               },
               owner,
