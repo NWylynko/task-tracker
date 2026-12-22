@@ -131,6 +131,7 @@ async function Board({
             ordering,
           }))}
           attachmentSettings={attachmentSettings()}
+          ownerName={owner.name}
           defaultProject={board.project.key}
           trigger={
             <Button size="sm" className="gap-1.5">

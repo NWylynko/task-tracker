@@ -44,9 +44,11 @@ type Project = { key: string; name: string; ordering: ProjectOrdering };
 export function CommandPalette({
   projects,
   attachmentSettings,
+  ownerName,
 }: {
   projects: Project[];
   attachmentSettings: AttachmentSettings;
+  ownerName: string;
 }) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -260,6 +262,7 @@ export function CommandPalette({
       <CreateItemDialog
         projects={projects}
         attachmentSettings={attachmentSettings}
+        ownerName={ownerName}
         defaultProject={currentProject}
         open={creating}
         onOpenChange={setCreating}

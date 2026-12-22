@@ -17,7 +17,7 @@ import { attachmentSettings } from "@/server/domain/attachments";
 import { listProjects } from "@/server/domain/queries";
 
 async function Palette() {
-  await getOwner();
+  const owner = await getOwner();
   const projects = await listProjects(db());
   return (
     <CommandPalette
@@ -27,6 +27,7 @@ async function Palette() {
         ordering,
       }))}
       attachmentSettings={attachmentSettings()}
+      ownerName={owner.name}
     />
   );
 }

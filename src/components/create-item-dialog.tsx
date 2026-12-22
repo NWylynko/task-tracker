@@ -10,6 +10,7 @@ import { PriorityIcon, TypeIcon } from "@/components/item-meta";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { PRIORITY_META, TYPE_META } from "@/lib/display";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -21,6 +22,8 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
+  FieldContent,
+  FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldTitle,
@@ -49,6 +52,7 @@ import { cn } from "@/lib/utils";
 type Props = {
   projects: { key: string; name: string; ordering: ProjectOrdering }[];
   attachmentSettings: AttachmentSettings;
+  ownerName: string;
   defaultProject?: string | undefined;
   parent?: string | undefined;
   trigger?: ReactNode;
@@ -65,6 +69,7 @@ const START_STATUSES = [
 export function CreateItemDialog({
   projects,
   attachmentSettings,
+  ownerName,
   defaultProject,
   parent,
   trigger,
@@ -87,6 +92,7 @@ export function CreateItemDialog({
   const [status, setStatus] = useState<
     (typeof START_STATUSES)[number]["value"]
   >(parent ? "triaged" : "backlog");
+  const [manual, setManual] = useState(false);
   /** Files uploaded in this dialog; Create attaches the ones still used. */
   const [uploads, setUploads] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -103,6 +109,7 @@ export function CreateItemDialog({
         type,
         ...(ranked ? {} : { priority }),
         status,
+        ...(manual ? { owner: true } : {}),
         uploads: uploads.filter((id) => description.includes(id)),
         ...(parent ? { parent } : {}),
       }),
@@ -119,6 +126,7 @@ export function CreateItemDialog({
       setTitle("");
       setDescription("");
       setUploads([]);
+      setManual(false);
       setProject(null);
       setOpen(false);
     }
@@ -262,6 +270,25 @@ export function CreateItemDialog({
                 </Select>
               </Field>
             </div>
+            <Field orientation="horizontal">
+              <Checkbox
+                id="item-manual"
+                checked={manual}
+                aria-describedby="item-manual-hint"
+                onCheckedChange={(checked) => {
+                  setManual(checked === true);
+                }}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="item-manual">
+                  {ownerName}&apos;s to do
+                </FieldLabel>
+                <FieldDescription id="item-manual-hint">
+                  By hand, so agents leave it alone. It&apos;s listed on the
+                  Manual page.
+                </FieldDescription>
+              </FieldContent>
+            </Field>
             <Field>
               <FieldTitle aria-hidden>Description</FieldTitle>
               {/* Its own provider: on an item's page the surrounding one
