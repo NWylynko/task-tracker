@@ -5,6 +5,7 @@ import { createHighlighter, type Highlighter } from "shiki";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { markdownComponents } from "@/components/markdown-components";
 import type { AttachmentKind } from "@/lib/attachment-types";
+import { remarkCollapsible } from "@/lib/collapsible";
 import {
   attachmentIdsIn,
   kindFromName,
@@ -60,6 +61,7 @@ export async function Markdown({
       <MarkdownAsync
         remarkPlugins={[
           remarkGfm,
+          remarkCollapsible,
           remarkItemKeys,
           [remarkAttachments, { kindOf }],
         ]}
