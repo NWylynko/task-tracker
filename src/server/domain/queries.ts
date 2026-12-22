@@ -480,7 +480,6 @@ async function summarize(
   });
 }
 
-/** Builds WHERE conditions for item filters. */
 const isOpenQuestion = and(
   isNull(questions.answer),
   isNull(questions.withdrawnAt),
@@ -498,6 +497,7 @@ const hasWorkIn = (state: WorkState) =>
 const isReadyToDeploy = sql<boolean>`(${items.status} = 'in_review'
   and ${hasWorkIn("merged")} and not ${hasWorkIn("open")})`;
 
+/** Builds WHERE conditions for item filters. */
 function filterConditions(filters: ItemFilters): SQL[] {
   const conditions: SQL[] = [];
   if (filters.project) conditions.push(eq(projects.key, filters.project));
