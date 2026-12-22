@@ -18,6 +18,7 @@ import {
   holdItemInput,
   liftHoldInput,
   moveItemInput,
+  type QuestionInput,
   releaseItemInput,
   triageItemInput,
   updateItemInput,
@@ -523,7 +524,7 @@ async function insertQuestions(
   ctx: MutationContext,
   actor: Actor,
   item: LockedItem,
-  bodies: string[],
+  asked: QuestionInput[],
 ): Promise<number[]> {
   const { tx } = ctx;
   const [row] = await tx
@@ -532,11 +533,17 @@ async function insertQuestions(
     .where(eq(questions.itemId, item.id));
   let next = (row?.value ?? 0) + 1;
   const numbers: number[] = [];
-  for (const body of bodies) {
+  for (const question of asked) {
+    const { body, options, recommended } =
+      typeof question === "string"
+        ? { body: question, options: [], recommended: undefined }
+        : question;
     await tx.insert(questions).values({
       itemId: item.id,
       number: next,
       body,
+      options: options ?? [],
+      recommended: recommended ?? null,
       askedByKind: actor.kind,
       askedByName: actor.name,
       askedByConnectionId: actorConnectionId(actor),

@@ -210,6 +210,8 @@ async function Item({
                     number={question.number}
                     askedBy={question.askedBy}
                     askedAt={question.askedAt}
+                    options={question.options}
+                    recommended={question.recommended}
                     body={<Markdown source={question.body} />}
                   />
                 ))}

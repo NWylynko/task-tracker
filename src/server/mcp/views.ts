@@ -109,6 +109,13 @@ export const commentOut = z.object({
 const questionOut = z.object({
   number: z.number(),
   body: z.string(),
+  options: z
+    .array(z.string())
+    .describe("Answers the owner can pick from; empty for a plain question"),
+  recommended: z
+    .number()
+    .nullable()
+    .describe("The asker's pick among options, counted from 1"),
   askedBy: z.string(),
   askedAt: iso,
   state: z.enum(["open", "answered", "withdrawn"]),
@@ -337,6 +344,8 @@ function toQuestionOut(question: QuestionView) {
   return {
     number: question.number,
     body: question.body,
+    options: [...question.options],
+    recommended: question.recommended,
     askedBy: question.askedBy,
     askedAt: question.askedAt,
     state: question.state,
@@ -612,6 +621,10 @@ export function itemMarkdown(
     out.push("", "## Open questions");
     for (const q of open) {
       out.push(`- **Q${String(q.number)}** (asked by ${q.askedBy}): ${q.body}`);
+      for (const [index, option] of q.options.entries()) {
+        const pick = q.recommended === index + 1 ? " (recommended)" : "";
+        out.push(`  ${String(index + 1)}. ${option}${pick}`);
+      }
     }
   }
 

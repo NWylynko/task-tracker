@@ -805,7 +805,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Ask the owner",
       description:
-        "Ask the owner one or more questions on an item. Only ask what blocks correct work; one decision per question, with the options and your recommendation. Open questions keep the item out of todo while it is in backlog or triaged.",
+        "Ask the owner one or more questions on an item. Only ask what blocks correct work; one decision per question. When it is a choice, give the options and the one you recommend, so the owner can answer with one click. Open questions keep the item out of todo while it is in backlog or triaged.",
       input: withAgent(askQuestionsInput),
       output: questionOutput,
       annotations: WRITE,
@@ -855,7 +855,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Relay the owner's answer",
       description:
-        "Record the owner's answer to a question. Use this ONLY to pass on the owner's own words from the current conversation — never your own judgement. The history records that you relayed it.",
+        "Record the owner's answer to a question. Use this ONLY to pass on the owner's own words from the current conversation — never your own judgement. If he picked one of the question's options, pass that option's text. The history records that you relayed it.",
       input: withAgent(answerQuestionInput),
       output: questionOutput,
       annotations: WRITE,

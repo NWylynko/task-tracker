@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.7.0
+version: 1.8.0
 ---
 
 # Working in the task tracker
@@ -74,12 +74,25 @@ duplicates another, cancel it with `hold_item` (`kind: "canceled"`,
 
 Ask the owner (`ask_questions`, or `questions` in `triage_item`) **only what
 blocks correct work**: decisions you can't make from the code, the ticket or
-sensible defaults. Each question should be one decision, with the options
-and your recommendation:
+sensible defaults. Each question should be one decision.
 
-> Should expired invites be deleted or kept as "expired"? Options: (a) delete
-> after 30 days, (b) keep forever with a badge. I recommend (a): nothing
-> reads old invites.
+When the decision is a choice, **give the answers as `options`** and say
+which you recommend. The owner sees each option as a button, so one tap
+answers the question:
+
+```json
+{
+  "body": "Should expired invites be deleted or kept? I recommend deleting them: nothing reads old invites.",
+  "options": ["Delete them after 30 days", "Keep them with a badge"],
+  "recommended": 1
+}
+```
+
+- Write each option as a complete answer, in plain text: the one picked
+  becomes the `answer`, word for word. "Delete them after 30 days", not "(a)".
+- `recommended` is the option's number, counted from 1. Say why in the `body`.
+- The owner can always type something else instead, so don't add an "Other".
+- When there is nothing to choose from, pass the question as a plain string.
 
 If you find the answer yourself (in the code, docs or the ticket's history),
 **withdraw the question** with `withdraw_question` and a reason. You can only
@@ -87,8 +100,9 @@ withdraw your own questions.
 
 `answer_question` exists so the owner can answer through you (for example
 from Claude on their phone). Use it **only to pass on the owner's own words
-from the current conversation**, never your own judgement. The history
-records that you relayed it.
+from the current conversation**, never your own judgement. If they pick one
+of the question's `options` (`get_item` lists them), pass that option's text.
+The history records that you relayed it.
 
 ## 5. Claiming
 
@@ -284,6 +298,8 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.8.0**: questions can carry `options` and a `recommended` one, which the
+  owner answers with one tap (section 4).
 - **1.7.0**: parents are umbrellas. `find_work` skips a ticket whose work is
   in sub-items, and whoever finishes the last sub-item moves the parent to
   `live` (section 5).

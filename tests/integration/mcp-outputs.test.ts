@@ -105,7 +105,15 @@ describe("MCP tool outputs (TT-5)", () => {
       description: "## Acceptance\n- everything shows",
       priority: "high",
       labels: ["api"],
-      questions: ["First? (a) yes (b) no", "Second?", "Third?"],
+      questions: [
+        {
+          body: "First?",
+          options: ["Yes, do it", "No, leave it"],
+          recommended: 1,
+        },
+        "Second?",
+        "Third?",
+      ],
       subItems: [
         { title: "Sub one", type: "improvement" },
         { title: "Sub two" },
@@ -125,7 +133,7 @@ describe("MCP tool outputs (TT-5)", () => {
       key: "OUT-1",
       agent: "relay",
       question: 1,
-      answer: "Yes, (a).",
+      answer: "Yes, do it",
     });
     await ok("withdraw_question", {
       key: "OUT-1",
@@ -273,7 +281,7 @@ describe("MCP tool outputs (TT-5)", () => {
     ]);
     // Agents can read the answer, who relayed it and when.
     expect(questions[0]).toMatchObject({
-      answer: "Yes, (a).",
+      answer: "Yes, do it",
       answeredBy: "relay",
       answeredAt: expect.any(String) as unknown,
     });
@@ -337,7 +345,7 @@ describe("MCP tool outputs (TT-5)", () => {
     ).filter((entry) => entry.kind === "question_answered");
     expect(answered.map((entry) => entry.data?.answer).sort()).toEqual([
       "Third answer.",
-      "Yes, (a).",
+      "Yes, do it",
     ]);
     await ok("get_history", { key: "OUT-1", include: ["comments"] });
     await ok("get_guide");
