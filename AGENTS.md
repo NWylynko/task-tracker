@@ -15,3 +15,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## CI rules
+
+Agents write the pull requests and they merge on green checks, so CI treats every PR as untrusted. `tests/unit/workflows.test.ts` checks the first three rules.
+
+- **Permissions:** each workflow sets `permissions: {}`, and each job declares only what it needs. A job that can run for a PR never gets a `write` permission. Pushing an image is `publish` and `promote` in `ci.yml`, which run only on `main`.
+- **Pinned actions:** `uses:` takes a full commit SHA with its tag in a comment (`owner/repo@<sha> # v1.2.3`). Dependabot updates them weekly.
+- **`pull_request_target`:** only `workflow-guard.yml` uses it, and it must never check out or run a PR's code.
+- **CI changes need a review:** a PR that touches `.github/` or `.gitleaks*` fails `workflows-reviewed` until its reviewer adds the `workflows-reviewed` label. Don't add it to your own PR. The label stays on when you push again, so if you change those files after the review, take it off and ask for another.
+- **Secrets:** the gitleaks check scans every commit on every branch, and `gitleaks:allow` comments don't count. If it finds a real secret, removing it in a later commit isn't enough: tell the owner so it can be revoked.
