@@ -855,7 +855,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Relay the owner's answer",
       description:
-        "Record the owner's answer to a question. Use this ONLY to pass on the owner's own words from the current conversation — never your own judgement. If he picked one of the question's options, pass that option's text. The history records that you relayed it.",
+        "Record the owner's answer to a question. Use this ONLY to pass on the owner's own words from the current conversation — never your own judgement. If they picked one of the question's options, pass that option's text. The history records that you relayed it.",
       input: withAgent(answerQuestionInput),
       output: questionOutput,
       annotations: WRITE,
