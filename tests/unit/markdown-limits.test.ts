@@ -3,7 +3,10 @@ import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Markdown } from "@/components/markdown";
 import { MarkdownPreview } from "@/components/markdown-preview";
-import { checkMarkdownSource } from "@/lib/markdown-limits";
+import {
+  MarkdownTooComplexError,
+  checkMarkdownSource,
+} from "@/lib/markdown-limits";
 import { withTimeLimit } from "@/server/time-limit";
 
 vi.mock("@/server/db/client", () => ({ db: () => null }));
@@ -104,6 +107,42 @@ describe("extreme markdown (TT-39)", () => {
       checkMarkdownSource(long);
     }).not.toThrow();
   });
+
+  it("checks each line in linear time", async () => {
+    // The first took 7 s with a pattern that backtracked, and it is short.
+    const table = `| - ${"| ".repeat(26)}x |`;
+    const start = performance.now();
+    for (const html of [await page(table), preview(table)])
+      expect(html).not.toContain("markdown-plain");
+    const pieces = [
+      "| ",
+      "|-",
+      ":-",
+      "- ",
+      "> ",
+      "1.",
+      " ",
+      "\t",
+      "`",
+      "~",
+      "+",
+    ];
+    for (const a of pieces) {
+      for (const b of pieces) {
+        for (const line of [
+          fill(a) + "x",
+          fill(a + b) + "x",
+          a + fill(b) + "x",
+        ])
+          try {
+            checkMarkdownSource(line);
+          } catch (error) {
+            expect(error).toBeInstanceOf(MarkdownTooComplexError);
+          }
+      }
+    }
+    expect(performance.now() - start).toBeLessThan(10_000);
+  }, 20_000);
 
   it("escapes HTML in text shown as written", async () => {
     const source = `<img src=x onerror=alert(1)>\n${"> ".repeat(4_000)}`;

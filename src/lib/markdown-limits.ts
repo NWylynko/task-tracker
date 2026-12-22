@@ -30,7 +30,12 @@ const NEW_BLOCK = /^[ \t>]*(?:$|[|#]|[-+*][ \t]|\d{1,9}[.)][ \t])/;
 const LIST_ITEM = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 const DELIMITERS = /\*+|_+|~+|[[\]]/g;
 const SECTION_MARKER = /^(?:>>>|\+\+\+)(?:[ \t]|$)/;
-const TABLE_RULE = /^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-*:?[ \t]*)*$/;
+/**
+ * Whether a line could be the one under a table's header. Loose on purpose:
+ * a pattern for the exact form backtracks for seconds on a short line.
+ */
+const isTableRule = (line: string) =>
+  line.includes("|") && line.includes("-") && /^[ \t>|:-]+$/.test(line);
 const FENCE = /^([ \t]*)(`{3,}|~{3,})/;
 
 const countOf = (pattern: RegExp, text: string) =>
@@ -38,7 +43,8 @@ const countOf = (pattern: RegExp, text: string) =>
 
 /**
  * A quick look at the text for what is known to be slow or to nest too deep.
- * Not complete: the server also limits the time (see markdown.tsx).
+ * Not complete: the server also limits the time (see markdown.tsx). Keep each
+ * pattern here linear, since the browser's preview has no such limit.
  */
 export function checkMarkdownSource(source: string): void {
   let delimiters = 0;
@@ -79,8 +85,7 @@ export function checkMarkdownSource(source: string): void {
       throw new MarkdownTooComplexError("too many delimiters in a paragraph");
 
     if (line.trim() === "") columns = 0;
-    else if (line.includes("|") && TABLE_RULE.test(line))
-      columns = countOf(/\|/g, line);
+    else if (isTableRule(line)) columns = countOf(/\|/g, line);
     cells += columns;
     if (cells > MAX_TABLE_CELLS)
       throw new MarkdownTooComplexError("too many table cells");

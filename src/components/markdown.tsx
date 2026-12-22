@@ -59,8 +59,8 @@ function parseMarkdown(source: string, kindOf: KindOf): Root | null {
     return { type: "root", children: [] } satisfies Root;
   };
   try {
-    checkMarkdownSource(source);
-    withTimeLimit(PARSE_MS, () =>
+    withTimeLimit(PARSE_MS, () => {
+      checkMarkdownSource(source);
       MarkdownSync({
         children: source,
         remarkPlugins: [
@@ -70,8 +70,8 @@ function parseMarkdown(source: string, kindOf: KindOf): Root | null {
           [remarkAttachments, { kindOf }],
         ],
         rehypePlugins: [rehypeLimits, capture],
-      }),
-    );
+      });
+    });
     return parsed;
   } catch (error) {
     logger.warn(
