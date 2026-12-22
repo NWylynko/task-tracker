@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test, uniqueKey } from "./fixtures";
+import { callTool, signInAgent } from "./support/agent";
 import { seedProjectWithWork } from "./support/seed";
 
 /** TT-20: long titles, repo lists and PR chips must not widen the page. */
@@ -149,3 +150,101 @@ for (const width of [1280, 390]) {
     await expectInViewport(page, page.getByRole("dialog"));
   });
 }
+
+/** TT-43: the longest names and titles the tracker takes, without a space. */
+test("unbroken names and titles wrap instead of widening the page", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const key = uniqueKey("UN");
+  const connection = `${key}${"W".repeat(40 - key.length)}`;
+  const name = `${key}${"M".repeat(100 - key.length)}`;
+  const agent = `${key}${"W".repeat(64 - key.length)}`;
+  const title = "W".repeat(300);
+  const branch = "W".repeat(255);
+
+  const client = await signInAgent(browser, page, connection);
+  await callTool(client, "manage_project", {
+    action: "create",
+    key,
+    name,
+    description: "W".repeat(300),
+    agent,
+  });
+  const create = async () => {
+    const item = await callTool(client, "create_item", {
+      project: key,
+      title,
+      type: "bug",
+      status: "todo",
+      agent,
+    });
+    return String(item.key);
+  };
+  const itemKey = await create();
+  const blocker = await create();
+  const on = { key: itemKey, agent };
+  await callTool(client, "claim_item", { ...on, start: true });
+  const work = { ...on, repo: `acme/${key.toLowerCase()}`, branch };
+  await callTool(client, "record_work", work);
+  await callTool(client, "post_progress", { ...work, body: "Started." });
+  await callTool(client, "add_comment", { ...on, body: "Taking this one." });
+  await callTool(client, "ask_questions", { ...on, questions: ["Which one?"] });
+  await callTool(client, "link_items", {
+    from: blocker,
+    to: itemKey,
+    kind: "blocks",
+    agent,
+  });
+  await client.close();
+
+  const main = page.getByRole("main");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const at = `at ${String(width)} px`;
+
+    await page.goto("/");
+    const link = main.getByRole("link", { name: `${name} ${key}` });
+    await expect(link).toBeVisible();
+    await expectNoSideways(page, `projects page ${at}`);
+    // The card cuts off what sticks out, so look at the name itself.
+    const card = link.locator("xpath=ancestor::*[@data-slot='card']");
+    const outer = await card.boundingBox();
+    const inner = await link.getByText(name).boundingBox();
+    if (!outer || !inner) throw new Error("the project's card isn't rendered");
+    expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+
+    await page.goto(`/projects/${key}`);
+    await expect(main.locator(`li[data-key="${itemKey}"]`)).toBeVisible();
+    await expectNoSideways(page, `project view ${at}`);
+
+    await page.goto(`/${itemKey}`);
+    const heading = main.getByRole("heading", { level: 1 });
+    await expect(heading).toHaveText(title);
+    await expectInViewport(page, heading);
+    await expect(main.getByTestId("claimed-by")).toHaveText(agent);
+    const history = main.getByRole("list", { name: "History" });
+    await expect(history).toContainText("claimed it");
+    await history.getByRole("button", { name: /progress update/ }).click();
+    await expect(history).toContainText("Started.");
+    await expectNoSideways(page, `ticket ${at}`);
+
+    await page.goto("/settings");
+    const seen = main
+      .getByRole("list", { name: `Agents seen on ${connection}` })
+      .getByRole("link", { name: agent });
+    await expect(seen).toBeVisible();
+    await expectInViewport(page, seen);
+    await expectNoSideways(page, `settings ${at}`);
+
+    await seen.click();
+    await expect(
+      main.getByRole("heading", { level: 1, name: agent }),
+    ).toBeVisible();
+    await expect(
+      main.getByRole("list", { name: "Agent history" }),
+    ).toBeVisible();
+    await expectNoSideways(page, `agent history ${at}`);
+  }
+});

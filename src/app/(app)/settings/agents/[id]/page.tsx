@@ -107,7 +107,7 @@ function Entry({ entry }: { entry: AgentHistoryEntry }) {
         />
       </div>
       {entry.type === "activity" ? (
-        <p className="text-muted-foreground">
+        <p className="wrap-anywhere text-muted-foreground">
           {describeActivity(entry.kind, entry.data)}
         </p>
       ) : (

@@ -40,10 +40,14 @@ function CommentEntry({ comment }: { comment: CommentView }) {
       header={
         <>
           <ActorIcon kind={comment.authorKind} />
-          <span className="font-medium text-foreground">{comment.author}</span>
+          <span className="font-medium wrap-anywhere text-foreground">
+            {comment.author}
+          </span>
           <RelativeTime date={comment.createdAt} />
           {comment.editedAt ? <span>· edited</span> : null}
-          <span className="ml-auto font-mono">{comment.workRef}</span>
+          <span className="ml-auto font-mono wrap-anywhere">
+            {comment.workRef}
+          </span>
         </>
       }
       body={<Markdown source={comment.body} />}
@@ -55,9 +59,11 @@ function ProgressLine({ comment }: { comment: CommentView }) {
   return (
     <li className="text-sm">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">{comment.author}</span>
+        <span className="font-medium wrap-anywhere text-foreground">
+          {comment.author}
+        </span>
         {comment.workRef ? (
-          <span className="font-mono">{comment.workRef}</span>
+          <span className="font-mono wrap-anywhere">{comment.workRef}</span>
         ) : null}
         <RelativeTime date={comment.createdAt} />
       </div>
@@ -137,7 +143,7 @@ export async function Timeline({
               className="flex items-start gap-2 px-1 text-xs text-muted-foreground"
             >
               <ActorIcon kind={entry.actorKind} />
-              <p className="min-w-0 flex-1 leading-5">
+              <p className="min-w-0 flex-1 leading-5 wrap-anywhere">
                 <span className="font-medium text-foreground">
                   {entry.actor}
                 </span>{" "}

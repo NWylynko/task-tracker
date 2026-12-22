@@ -66,7 +66,7 @@ export function OpenQuestion({
       <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
         <CircleHelpIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
         <span className="font-medium text-foreground">Q{number}</span>
-        <span>
+        <span className="wrap-anywhere">
           from {askedBy} · <RelativeTime date={askedAt} />
         </span>
         <WithdrawQuestion itemKey={itemKey} number={number} />

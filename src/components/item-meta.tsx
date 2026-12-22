@@ -302,11 +302,11 @@ export function ClaimBadge({
         <Badge
           variant="secondary"
           className={cn(
-            "h-5 gap-1.5 px-1.5 font-normal",
+            "h-5 max-w-56 gap-1.5 px-1.5 font-normal",
             claim.stale && "text-muted-foreground line-through decoration-1",
           )}
         >
-          <span className="relative flex size-2" aria-hidden>
+          <span className="relative flex size-2 shrink-0" aria-hidden>
             {recent ? (
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
             ) : null}
@@ -317,10 +317,10 @@ export function ClaimBadge({
               )}
             />
           </span>
-          {claim.agent}
+          <span className="truncate">{claim.agent}</span>
         </Badge>
       </TooltipTrigger>
-      <TooltipContent>
+      <TooltipContent className="wrap-anywhere">
         Claimed by {claim.agent}
         {claim.stale ? " · stale, no recent activity" : ""} · active{" "}
         <RelativeTime date={claim.lastActiveAt} />
