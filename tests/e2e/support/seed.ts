@@ -10,6 +10,7 @@ export async function seedProjectWithWork(options: {
   key: string;
   name: string;
   repos: string[];
+  website?: string;
   title: string;
   prs: number[];
   /** The first item's stage (default in_pr). */
@@ -22,8 +23,8 @@ export async function seedProjectWithWork(options: {
   const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => undefined });
   try {
     const [project] = await sql<{ id: string }[]>`
-      insert into projects (id, key, name, repos, next_number)
-      values (gen_random_uuid(), ${options.key}, ${options.name}, ${options.repos}, 3)
+      insert into projects (id, key, name, repos, website, next_number)
+      values (gen_random_uuid(), ${options.key}, ${options.name}, ${options.repos}, ${options.website ?? null}, 3)
       returning id`;
     if (!project) throw new Error("project insert returned no row");
     const rows: {

@@ -1,6 +1,5 @@
 import {
   ActivityIcon,
-  CheckSquareIcon,
   PauseCircleIcon,
   PlusIcon,
   SettingsIcon,
@@ -8,6 +7,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
+import { BrandMark } from "@/components/brand-mark";
 import { CreateProjectDialog } from "@/components/create-project-dialog";
 import { NavLink } from "@/components/nav-links";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -84,8 +84,8 @@ export function AppSidebar() {
             href="/"
             className="flex items-center gap-2 px-2 py-1.5 font-semibold"
           >
-            <CheckSquareIcon className="size-5" />
-            Task Tracker
+            <BrandMark />
+            <span className="tracking-tight">Task Tracker</span>
           </Link>
         </SidebarHeader>
         <SidebarContent>

@@ -29,21 +29,28 @@ export function OpenQuestion({
   number,
   askedBy,
   askedAt,
+  options,
+  recommended,
   body,
 }: {
   itemKey: string;
   number: number;
   askedBy: string;
   askedAt: Date;
+  /** Ready-made answers, each a button (TT-27). */
+  options: string[];
+  /** The option the asker recommends, counted from 1. */
+  recommended: number | null;
   body: ReactNode;
 }) {
   const [answer, setAnswer] = useState("");
   const { pending, run } = useAction();
 
-  async function submit() {
-    if (answer.trim() === "") return;
+  async function submit(text = answer) {
+    if (text.trim() === "") return;
     const result = await run(
-      () => answerQuestionAction({ key: itemKey, question: number, answer }),
+      () =>
+        answerQuestionAction({ key: itemKey, question: number, answer: text }),
       {
         success: `Answered Q${number}`,
       },
@@ -65,6 +72,34 @@ export function OpenQuestion({
         <WithdrawQuestion itemKey={itemKey} number={number} />
       </div>
       {body}
+      {options.length > 0 ? (
+        <div
+          role="group"
+          aria-label={`Options for Q${number}`}
+          className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap"
+        >
+          {options.map((option, index) => {
+            const pick = recommended === index + 1;
+            return (
+              <Button
+                key={option}
+                variant={pick ? "default" : "outline"}
+                size="sm"
+                className="h-auto min-h-9 max-w-full flex-col items-start gap-0 py-1.5 text-left whitespace-normal"
+                disabled={pending}
+                onClick={() => void submit(option)}
+              >
+                {pick ? (
+                  <span className="text-xs font-normal">
+                    Go with recommendation
+                  </span>
+                ) : null}
+                <span className="max-w-full break-words">{option}</span>
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
       <div className="mt-3 flex flex-col gap-2">
         <MarkdownEditor
           label={`Answer to Q${number}`}
@@ -72,7 +107,9 @@ export function OpenQuestion({
           onChange={setAnswer}
           onSubmit={() => void submit()}
           rows={3}
-          placeholder="Your answer…"
+          placeholder={
+            options.length > 0 ? "Or type your own answer…" : "Your answer…"
+          }
         />
         <div className="flex justify-end">
           <Button

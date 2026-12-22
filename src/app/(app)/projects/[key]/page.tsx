@@ -4,8 +4,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { FilterBar } from "@/components/board/filter-bar";
+import { ReadyToDeploy } from "@/components/board/ready-to-deploy";
 import { StageBoard } from "@/components/board/stage-board";
 import { CreateItemDialog } from "@/components/create-item-dialog";
+import { ProjectLinks } from "@/components/project-links";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadBoardFilters } from "@/lib/board-filters";
@@ -15,9 +17,11 @@ import { attachmentSettings } from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
 import { allowedMoves } from "@/server/domain/pipeline";
 import {
+  LIVE_WITHIN_DAYS,
   listLabels,
   listProjects,
   projectBoard,
+  searchItems,
 } from "@/server/domain/queries";
 
 export async function generateMetadata({
@@ -46,29 +50,31 @@ async function Board({
   const { key } = await params;
   const filters = await loadBoardFilters(searchParams);
   const tx = db();
+  const itemFilters = {
+    query: filters.q || undefined,
+    type: filters.type.length ? filters.type : undefined,
+    priority: filters.priority.length ? filters.priority : undefined,
+    labels: filters.label.length ? filters.label : undefined,
+    claimed: filters.claim === null ? undefined : filters.claim === "claimed",
+    hasOpenQuestions: filters.questions || undefined,
+  };
   let board;
   try {
-    board = await projectBoard(
-      tx,
-      key,
-      {
-        query: filters.q || undefined,
-        type: filters.type.length ? filters.type : undefined,
-        priority: filters.priority.length ? filters.priority : undefined,
-        labels: filters.label.length ? filters.label : undefined,
-        claimed:
-          filters.claim === null ? undefined : filters.claim === "claimed",
-        hasOpenQuestions: filters.questions || undefined,
-      },
-      { liveWithinDays: filters.live === "all" ? null : 14 },
-    );
+    board = await projectBoard(tx, key, itemFilters, {
+      liveWithinDays: filters.live === "all" ? null : LIVE_WITHIN_DAYS,
+    });
   } catch (error) {
     if (error instanceof DomainError && error.code === "not_found") notFound();
     throw error;
   }
-  const [labels, projects] = await Promise.all([
+  const [labels, projects, ready] = await Promise.all([
     listLabels(tx),
     listProjects(tx),
+    searchItems(
+      tx,
+      { ...itemFilters, project: board.project.key, readyToDeploy: true },
+      { limit: 100 },
+    ),
   ]);
   const total = board.groups.reduce(
     (sum, group) => sum + group.items.length,
@@ -92,14 +98,7 @@ async function Board({
               {board.project.key}
             </span>
           </h1>
-          {board.project.repos.length > 0 ? (
-            <p
-              className="truncate font-mono text-xs text-muted-foreground"
-              title={board.project.repos.join(" · ")}
-            >
-              {board.project.repos.join(" · ")}
-            </p>
-          ) : null}
+          <ProjectLinks project={board.project} className="mt-0.5" />
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {board.held.parked > 0 ? (
@@ -143,6 +142,7 @@ async function Board({
           No items match these filters.
         </p>
       ) : null}
+      <ReadyToDeploy items={ready.items} total={ready.total} />
       <StageBoard
         showAllHref={`?${showAll.toString()}`}
         groups={board.groups.map((group) => ({

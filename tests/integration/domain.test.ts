@@ -17,6 +17,7 @@ import {
   getTimeline,
   inProgressCount,
   inProgressItems,
+  itemNeighbours,
   listProjects,
   myWork,
   projectBoard,
@@ -28,6 +29,7 @@ import {
   withdrawQuestion,
 } from "@/server/domain/questions";
 import { addLink, removeLink } from "@/server/domain/links";
+import { markLive } from "@/server/domain/ready-to-deploy";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { claimInsteadNote, finishNote } from "@/server/domain/umbrella";
 import { getStack, recordWork } from "@/server/domain/work";
@@ -75,6 +77,41 @@ describe("projects and items", () => {
       "invalid",
       /project key|letters/i,
     );
+  });
+
+  it("sets, keeps and clears a project's website, https only (TT-22)", async () => {
+    const key = await project();
+    const website = async () =>
+      (await listProjects(database.db)).find((entry) => entry.key === key)
+        ?.website;
+    expect(await website()).toBeNull();
+    await updateProject({ key, website: " https://example.com/app " });
+    expect(await website()).toBe("https://example.com/app");
+    // Changing something else leaves it alone.
+    await updateProject({ key, name: "Renamed" });
+    expect(await website()).toBe("https://example.com/app");
+    expect((await projectBoard(database.db, key)).project.website).toBe(
+      "https://example.com/app",
+    );
+    for (const bad of [
+      "http://example.com",
+      "javascript:alert(1)",
+      "example.com",
+      "https://",
+      "https://exa mple.com",
+      "",
+    ]) {
+      await expectRefusal(updateProject({ key, website: bad }), "invalid");
+    }
+    await updateProject({ key, website: null });
+    expect(await website()).toBeNull();
+
+    const created = await createProject({
+      key: `${key}W`,
+      name: "With a site",
+      website: "https://example.org",
+    });
+    expect(created.website).toBe("https://example.org");
   });
 
   it("creates labels on the fly for the owner but not for agents", async () => {
@@ -139,6 +176,61 @@ describe("projects and items", () => {
 });
 
 describe("open questions", () => {
+  it("can carry answer options and a recommendation (TT-27)", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "triaged" });
+    await askQuestions(agent("asker"), {
+      key: ticket,
+      questions: [
+        "Which region?",
+        {
+          body: "Delete or keep?",
+          options: [" Delete after 30 days ", "Keep with a badge"],
+          recommended: 1,
+        },
+        { body: "Anything else?" },
+      ],
+    });
+    expect((await detail(ticket)).questions).toMatchObject([
+      { body: "Which region?", options: [], recommended: null },
+      {
+        body: "Delete or keep?",
+        options: ["Delete after 30 days", "Keep with a badge"],
+        recommended: 1,
+      },
+      { body: "Anything else?", options: [], recommended: null },
+    ]);
+
+    // An option is an answer like any other, and so is anything else.
+    await answerQuestion(owner, {
+      key: ticket,
+      question: 2,
+      answer: "Keep with a badge",
+    });
+    await answerQuestion(owner, { key: ticket, question: 1, answer: "Tokyo" });
+    expect((await detail(ticket)).questions).toMatchObject([
+      { state: "answered", answer: "Tokyo" },
+      { state: "answered", answer: "Keep with a badge" },
+      { state: "open", answer: null },
+    ]);
+
+    for (const [question, message] of [
+      [{ body: "?", options: ["a", "b"], recommended: 3 }, /counted from 1/],
+      [{ body: "?", options: ["a", "b"], recommended: 0 }, /./],
+      [{ body: "?", recommended: 1 }, /there are 0 options/],
+      [{ body: "?", options: ["a", " a"] }, /differ/],
+      [{ body: "?", options: [" "] }, /./],
+      [{ body: " ", options: ["a"] }, /./],
+      [{ body: "?", choices: ["a"] }, /./],
+    ] as const) {
+      await expectRefusal(
+        askQuestions(agent("asker"), { key: ticket, questions: [question] }),
+        "invalid",
+        message,
+      );
+    }
+  });
+
   it("block leaving Triaged for Todo until answered, for owner and agents", async () => {
     const key = await project();
     const ticket = await item(key, { status: "triaged" });
@@ -672,6 +764,40 @@ describe("the In progress page (TT-24)", () => {
   });
 });
 
+describe("previous and next in the project's order (TT-26)", () => {
+  it("follows the unfiltered project view, stage by stage", async () => {
+    const key = await project();
+    const todoLow = await item(key, { status: "todo", priority: "low" });
+    const backlog = await item(key);
+    const todoUrgent = await item(key, { status: "todo", priority: "urgent" });
+    const live = await item(key, { status: "todo" });
+    await moveItem(owner, { key: live, to: "live" });
+    const parked = await item(key, { status: "todo", priority: "high" });
+    await holdItem(owner, { key: parked, kind: "parked", reason: "later" });
+
+    const board = await projectBoard(database.db, key);
+    const order = board.groups.flatMap((group) =>
+      group.items.map((entry) => entry.key),
+    );
+    expect(order).toEqual([backlog, todoUrgent, todoLow, live]);
+    for (const [index, ticket] of order.entries()) {
+      expect(await itemNeighbours(database.db, ticket)).toEqual({
+        previous: order[index - 1] ?? null,
+        next: order[index + 1] ?? null,
+      });
+    }
+    // A held ticket is skipped, but still has a place to step from.
+    expect(await itemNeighbours(database.db, parked)).toEqual({
+      previous: todoUrgent,
+      next: todoLow,
+    });
+    expect(await itemNeighbours(database.db, `${key}-999`)).toEqual({
+      previous: null,
+      next: null,
+    });
+  });
+});
+
 describe("relations, search and finding work", () => {
   it("finds work that is ready, unclaimed, unblocked and question-free", async () => {
     const key = await project();
@@ -914,6 +1040,72 @@ describe("relations, search and finding work", () => {
     const live = narrow.groups.find((group) => group.status === "live");
     expect(live?.items).toHaveLength(0);
     expect(live?.hidden).toBe(1);
+  });
+});
+
+describe("ready to deploy (TT-7)", () => {
+  /** A ticket in In Review whose records have the given states. */
+  async function reviewed(projectKey: string, ...states: string[]) {
+    const key = await item(projectKey, { status: "todo" });
+    const worker = agent("worker");
+    await claimItem(worker, { key, start: true });
+    for (const [index, state] of states.entries()) {
+      await recordWork(worker, {
+        key,
+        repo: "acme/web",
+        branch: `${key}-${String(index)}`,
+        state,
+      });
+    }
+    await moveItem(worker, { key, to: "in_review" });
+    return key;
+  }
+  const ready = async (projectKey: string, readyToDeploy = true) =>
+    (
+      await searchItems(database.db, { project: projectKey, readyToDeploy })
+    ).items
+      .map((entry) => entry.key)
+      .sort();
+
+  it("lists reviewed tickets whose records are all merged or closed", async () => {
+    const key = await project();
+    const merged = await reviewed(key, "merged");
+    const mixed = await reviewed(key, "merged", "closed");
+    const open = await reviewed(key, "merged", "open");
+    const closed = await reviewed(key, "closed");
+    const none = await reviewed(key);
+    const early = await reviewed(key, "merged");
+    await moveItem(owner, { key: early, to: "in_progress" });
+    const held = await reviewed(key, "merged");
+    await holdItem(owner, { key: held, kind: "parked", reason: "later" });
+
+    expect(await ready(key)).toEqual([merged, mixed].sort());
+    expect(await ready(key, false)).toEqual([open, closed, none, early].sort());
+  });
+
+  it("marks tickets live one by one, refusing any that aren't ready", async () => {
+    const key = await project();
+    const first = await reviewed(key, "merged");
+    const second = await reviewed(key, "merged");
+    const open = await reviewed(key, "open");
+
+    const result = await markLive(owner, { keys: [first, open, second] });
+    expect(result.moved).toEqual([first, second]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]?.key).toBe(open);
+    expect(result.failed[0]?.reason).toContain("no longer ready");
+    expect((await detail(open)).status).toBe("in_review");
+    for (const moved of [first, second]) {
+      expect(await detail(moved)).toMatchObject({
+        status: "live",
+        claim: null,
+      });
+      const timeline = await getTimeline(database.db, moved, {
+        include: ["activity"],
+      });
+      expect(JSON.stringify(timeline)).toContain('"deployed"');
+    }
+    expect(await ready(key)).toEqual([]);
   });
 });
 

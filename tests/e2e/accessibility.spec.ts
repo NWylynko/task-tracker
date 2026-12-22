@@ -81,6 +81,7 @@ async function seedEveryState(browser: Browser, owner: Page): Promise<Seeded> {
     name,
     description: "Every state a ticket can be in.",
     repos: [repo],
+    website: `https://${key.toLowerCase()}.example.com`,
   });
   await callTool(agent, "manage_labels", {
     action: "create",
@@ -112,7 +113,14 @@ async function seedEveryState(browser: Browser, owner: Page): Promise<Seeded> {
   });
   await callTool(agent, "ask_questions", {
     key: questioned,
-    questions: ["Include comments? (a) yes (b) no. I recommend (b)."],
+    questions: [
+      "Which columns?",
+      {
+        body: "Include comments? I'd leave them out.",
+        options: ["Include comments", "Leave comments out"],
+        recommended: 2,
+      },
+    ],
   });
   const child = await create("Escape commas in titles", {
     parent: questioned,

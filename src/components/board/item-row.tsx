@@ -21,6 +21,7 @@ export function ItemRow({
   item,
   showStatus = false,
   project,
+  badge,
   menu,
   className,
   ...props
@@ -29,6 +30,8 @@ export function ItemRow({
   showStatus?: boolean;
   /** Cross-project lists (the In progress page) show which project it's in. */
   project?: { key: string; name: string };
+  /** An extra badge, before the item's own. */
+  badge?: ReactNode;
   /** Row actions, shown at the end of the row above the link overlay. */
   menu?: ReactNode;
 } & Omit<ComponentProps<"li">, "children">) {
@@ -72,6 +75,7 @@ export function ItemRow({
               {item.subItems.live}/{item.subItems.total}
             </span>
           ) : null}
+          {badge}
           {project ? (
             <Badge
               variant="outline"

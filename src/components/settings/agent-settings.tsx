@@ -1,6 +1,7 @@
 "use client";
 
 import { BotIcon, KeyRoundIcon } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import {
   decideAgentApprovalAction,
@@ -30,6 +31,16 @@ export type ConnectionRow = {
   clientName: string;
   approvedAt: string;
   lastUsedAt: string | null;
+  /** The agent names that wrote through it, last seen first. */
+  agents: SeenAgentRow[];
+};
+
+type SeenAgentRow = {
+  name: string;
+  firstSeen: string;
+  lastSeen: string;
+  /** Not seen for 30 days. */
+  older: boolean;
 };
 
 type Pending = {
@@ -179,6 +190,70 @@ export function ApproveAgent() {
   );
 }
 
+/** Who acts through a connection: several agents can share one. */
+function SeenAgents({ connection }: { connection: ConnectionRow }) {
+  const recent = connection.agents.filter((agent) => !agent.older);
+  const older = connection.agents.filter((agent) => agent.older);
+  if (connection.agents.length === 0) return null;
+  return (
+    <div className="flex basis-full flex-col gap-1 pl-7">
+      <SeenAgentList
+        connectionId={connection.id}
+        agents={recent}
+        label={`Agents seen on ${connection.name}`}
+      />
+      {older.length > 0 ? (
+        <details>
+          <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+            {older.length} older
+          </summary>
+          <SeenAgentList
+            connectionId={connection.id}
+            agents={older}
+            label={`Older agents seen on ${connection.name}`}
+          />
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function SeenAgentList({
+  connectionId,
+  agents,
+  label,
+}: {
+  connectionId: string;
+  agents: SeenAgentRow[];
+  label: string;
+}) {
+  if (agents.length === 0) return null;
+  return (
+    <ul aria-label={label}>
+      {agents.map((agent) => (
+        <li
+          key={agent.name}
+          className="flex flex-wrap items-baseline justify-between gap-x-3 py-0.5"
+        >
+          <Link
+            href={{
+              pathname: `/settings/agents/${connectionId}`,
+              query: { agent: agent.name },
+            }}
+            className="min-w-0 break-words underline-offset-4 hover:underline"
+          >
+            {agent.name}
+          </Link>
+          <span className="text-xs text-muted-foreground">
+            first seen <RelativeTime date={agent.firstSeen} /> · last seen{" "}
+            <RelativeTime date={agent.lastSeen} />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function AgentConnections({
   connections,
 }: {
@@ -240,6 +315,7 @@ export function AgentConnections({
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
+          <SeenAgents connection={connection} />
         </li>
       ))}
     </ul>

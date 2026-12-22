@@ -44,6 +44,7 @@ for (const width of [1280, 390]) {
         "acme/web",
         // PR numbers are unique per repo, and tests run in parallel.
       ].map((repo) => `${repo}-${key.toLowerCase()}`),
+      website: `https://${"a-very-long-subdomain-label.".repeat(5)}example.com/${"path/".repeat(20)}`,
       title: LONG_TITLE,
       prs: [97, 7, 1234, 5678, 42, 4242, 31337, 8],
       links: [
@@ -68,6 +69,13 @@ for (const width of [1280, 390]) {
     const row = main.locator(`li[data-key="${itemKey}"]`);
     await expect(row).toBeVisible();
     await expectNoSideways(page, "project view");
+
+    // Repo and website links truncate in the project header (TT-22).
+    const outbound = page
+      .getByRole("list", { name: `${key} links` })
+      .getByRole("link");
+    await expect(outbound).toHaveCount(5);
+    for (const link of await outbound.all()) await expectInViewport(page, link);
 
     // The title truncates but stays whole for links and hover.
     const link = row.getByRole("link", { name: new RegExp(LONG_TITLE) });
@@ -121,6 +129,12 @@ for (const width of [1280, 390]) {
     for (const link of await links.getByRole("link").all()) {
       await expectInViewport(page, link);
     }
+
+    // The project's card on the home page, with the same links.
+    await page.goto("/");
+    await expect(outbound).toHaveCount(5);
+    await expectNoSideways(page, "projects grid");
+    for (const link of await outbound.all()) await expectInViewport(page, link);
 
     // Search results in the command palette.
     await page.goto(`/projects/${key}`);
