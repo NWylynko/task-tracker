@@ -66,7 +66,7 @@ revoked agent's next call fails.
 **What agents get:**
 
 - Server instructions on connect, covering the pipeline and the rules.
-- 26 tools: `find_work`, `claim_item`, `record_work`, `post_progress`,
+- 32 tools: `find_work`, `claim_item`, `record_work`, `post_progress`,
   `ask_questions`, `move_item` and the rest. Each returns short markdown plus
   structured data, including the stages the ticket can move to and why the
   others are refused.

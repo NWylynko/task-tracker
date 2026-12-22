@@ -5,6 +5,7 @@ import {
   COMMENT_KINDS,
   HOLD_KINDS,
   ITEM_PRIORITIES,
+  PROJECT_ORDERINGS,
   ITEM_STATUSES,
   ITEM_TYPES,
   RELATION_KINDS,
@@ -83,6 +84,12 @@ export const itemOut = z.object({
   title: z.string(),
   type: z.enum(ITEM_TYPES),
   priority: z.enum(ITEM_PRIORITIES),
+  rank: z
+    .number()
+    .nullable()
+    .describe(
+      "Its place in its stage, from 1, when the project orders tickets by rank; the priority then has no effect",
+    ),
   status,
   url: z.string(),
   hold: holdOut,
@@ -215,6 +222,7 @@ export const projectOut = z.object({
   name: z.string(),
   description: z.string(),
   repos: z.array(z.string()),
+  ordering: z.enum(PROJECT_ORDERINGS),
   website: z.string().nullable(),
   archived: z.boolean(),
   counts: z.record(z.string(), z.number()),
@@ -421,6 +429,7 @@ export function toItemOut(item: ItemSummary) {
     title: item.title,
     type: item.type,
     priority: item.priority,
+    rank: item.rank,
     status: item.status,
     url: itemUrl(item.key),
     hold: toHoldOut(item.hold),
@@ -485,6 +494,7 @@ export function toProjectOut(project: ProjectSummary) {
     name: project.name,
     description: project.description,
     repos: [...project.repos],
+    ordering: project.ordering,
     website: project.website,
     archived: project.archived,
     counts: { ...project.counts },
@@ -541,11 +551,18 @@ function holdText(hold: ItemSummary["hold"]): string | null {
   return hold ? `${hold.kind}: ${hold.reason}` : null;
 }
 
+/** What decides its place in the project; null when nothing does. */
+function orderText(item: ItemSummary): string | null {
+  if (item.ordering === "rank")
+    return item.rank === null ? null : `rank ${String(item.rank)}`;
+  return item.priority === "none" ? null : item.priority;
+}
+
 /** One line per item, for lists. */
 export function itemLine(item: ItemSummary): string {
   const facts = [
     stageLabel(item.status),
-    item.priority === "none" ? null : item.priority,
+    orderText(item),
     item.type,
     item.owner === null ? null : `${item.owner}'s to do`,
     claimText(item.claim),
@@ -609,7 +626,7 @@ export function itemMarkdown(
     item.url,
     "",
     `- Stage: ${item.status} (${stageLabel(item.status)})`,
-    `- Type: ${item.type} · Priority: ${item.priority}`,
+    `- Type: ${item.type} · ${item.ordering === "rank" ? `Rank: ${item.rank === null ? "none while held" : `${String(item.rank)} in ${stageLabel(item.status)}`}` : `Priority: ${item.priority}`}`,
     `- Labels: ${item.labels.map((label) => label.name).join(", ") || "none"}`,
     `- Claim: ${claimText(item.claim) ?? "unclaimed"}`,
     ...(item.owner === null
@@ -755,6 +772,7 @@ export function projectLine(project: ProjectSummary): string {
     .join(", ");
   const extra = [
     project.archived ? "archived" : null,
+    project.ordering === "rank" ? "ordered by rank" : null,
     project.repos.length > 0 ? `repos: ${project.repos.join(", ")}` : null,
     project.website === null ? null : `website: ${project.website}`,
     project.held > 0 ? `held ${String(project.held)}` : null,

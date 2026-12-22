@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   primaryKey,
@@ -25,6 +26,7 @@ import {
   COMMENT_KINDS,
   HOLD_KINDS,
   ITEM_PRIORITIES,
+  PROJECT_ORDERINGS,
   ITEM_STATUSES,
   ITEM_TYPES,
   RELATION_KINDS,
@@ -37,6 +39,7 @@ export * from "./auth-schema";
 
 export const itemType = pgEnum("item_type", ITEM_TYPES);
 export const itemPriority = pgEnum("item_priority", ITEM_PRIORITIES);
+export const projectOrdering = pgEnum("project_ordering", PROJECT_ORDERINGS);
 export const itemStatus = pgEnum("item_status", ITEM_STATUSES);
 export const holdKind = pgEnum("hold_kind", HOLD_KINDS);
 export const relationKind = pgEnum("relation_kind", RELATION_KINDS);
@@ -139,6 +142,8 @@ export const projects = pgTable(
     /** The live site (https), linked from the project's card and header. */
     website: text(),
     nextNumber: integer().notNull().default(1),
+    /** By priority, or by each item's `rank` (TT-34). */
+    ordering: projectOrdering().notNull().default("priority"),
     archivedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -169,6 +174,14 @@ export const items = pgTable(
     }),
     /** The owner's to do, by hand: agents skip it (TT-35). */
     owner: boolean().notNull().default(false),
+    /**
+     * Where it stands in its project, lowest first, when the project is
+     * ordered by rank. One order for all stages, so a move keeps its place.
+     * Exact decimals always leave room for one more in between, so ranking
+     * an item changes only its own row. Kept when a project goes back to
+     * priority; null for items that were never ranked.
+     */
+    rank: numeric(),
 
     holdKind: holdKind(),
     holdReason: text(),
@@ -201,6 +214,10 @@ export const items = pgTable(
   (t) => [
     uniqueIndex().on(t.projectId, t.number),
     index().on(t.projectId, t.status),
+    // Partial, so changing a rank doesn't take a key lock on the row.
+    uniqueIndex("items_project_id_rank_idx")
+      .on(t.projectId, t.rank)
+      .where(sql`${t.rank} IS NOT NULL`),
     index().on(t.parentId),
     index().on(t.claimedBy),
     index("items_search_idx").using("gin", t.search),

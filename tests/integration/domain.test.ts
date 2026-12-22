@@ -30,6 +30,7 @@ import {
   askQuestions,
   withdrawQuestion,
 } from "@/server/domain/questions";
+import { rankItem } from "@/server/domain/ranking";
 import { addLink, removeLink } from "@/server/domain/links";
 import { markLive } from "@/server/domain/ready-to-deploy";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
@@ -1358,5 +1359,168 @@ describe("events", () => {
     } finally {
       await listener.unlisten();
     }
+  });
+});
+
+describe("projects ordered by rank (TT-34)", () => {
+  const offered = async (key: string) =>
+    (await findWork(database.db, { project: key })).map((entry) => entry.key);
+
+  it("start in find_work's order and then follow the owner's", async () => {
+    const key = await project();
+    const low = await item(key, { status: "todo", priority: "low" });
+    const none = await item(key, { status: "todo" });
+    const urgent = await item(key, { status: "todo", priority: "urgent" });
+    const raw = await item(key);
+    const before = await offered(key);
+    expect(before).toEqual([urgent, low, none]);
+    await expectRefusal(
+      rankItem(owner, { key: low, before: urgent }),
+      "invalid",
+      /by priority/,
+    );
+
+    await updateProject({ key, ordering: "rank" });
+    expect(await offered(key)).toEqual(before);
+
+    await rankItem(owner, { key: none, before: urgent });
+    expect(await offered(key)).toEqual([none, urgent, low]);
+    await rankItem(owner, { key: none, after: urgent });
+    expect(await offered(key)).toEqual([urgent, none, low]);
+    await rankItem(owner, { key: urgent, after: low });
+    const order = [none, low, urgent];
+    expect(await offered(key)).toEqual(order);
+    expect(
+      (await searchItems(database.db, { project: key })).items.map(
+        (entry) => entry.key,
+      ),
+    ).toEqual([none, low, urgent, raw]);
+
+    // The board, with each ticket's number in its stage.
+    const board = await projectBoard(database.db, key);
+    const todo = board.groups.find((group) => group.status === "todo");
+    expect(todo?.items.map((entry) => [entry.key, entry.rank])).toEqual(
+      order.map((entry, index) => [entry, index + 1]),
+    );
+    expect(board.order).toHaveLength(4);
+    // Previous and next on a ticket's page step through the same order.
+    expect(await itemNeighbours(database.db, low)).toEqual({
+      previous: none,
+      next: urgent,
+    });
+    expect((await detail(raw)).rank).toBe(1);
+
+    // New ones go to the bottom, whatever their priority.
+    const fresh = await item(key, { status: "todo", priority: "urgent" });
+    expect(await offered(key)).toEqual([...order, fresh]);
+
+    // Back to priority: every priority is still there, and so is the order.
+    await updateProject({ key, ordering: "priority" });
+    expect(await offered(key)).toEqual([urgent, fresh, low, none]);
+    expect((await detail(low)).rank).toBeNull();
+    const later = await item(key, { status: "todo", priority: "high" });
+    await updateProject({ key, ordering: "rank" });
+    expect(await offered(key)).toEqual([...order, fresh, later]);
+  });
+
+  it("keep a ticket's place when it changes stage or is held", async () => {
+    const key = await project();
+    await updateProject({ key, ordering: "rank" });
+    const [a, b, c] = [
+      await item(key, { status: "todo" }),
+      await item(key, { status: "todo" }),
+      await item(key, { status: "todo" }),
+    ];
+    await moveItem(owner, { key: b, to: "in_progress" });
+    expect(await offered(key)).toEqual([a, c]);
+    // Ranked in between while it is away.
+    await rankItem(owner, { key: c, before: a });
+    await moveItem(owner, { key: b, to: "todo" });
+    expect(await offered(key)).toEqual([c, a, b]);
+    await holdItem(owner, { key: a, kind: "parked", reason: "waiting" });
+    expect((await detail(a)).rank).toBeNull();
+    expect((await detail(b)).rank).toBe(2);
+    await liftHold(owner, { key: a });
+    expect(await offered(key)).toEqual([c, a, b]);
+  });
+
+  it("never run out of room, also when ranked at the same time", async () => {
+    const key = await project();
+    await updateProject({ key, ordering: "rank" });
+    const keys: string[] = [];
+    for (let index = 0; index < 5; index += 1)
+      keys.push(await item(key, { status: "todo" }));
+    const [first = "", , , fourth = "", fifth = ""] = keys;
+    // Each goes right below the first, over and over.
+    for (let index = 0; index < 40; index += 1) {
+      await rankItem(owner, {
+        key: index % 2 ? fourth : fifth,
+        after: first,
+      });
+    }
+    expect((await offered(key)).slice(0, 3)).toEqual([first, fourth, fifth]);
+    await Promise.all(
+      keys
+        .slice(1)
+        .map((other) => rankItem(owner, { key: other, before: first })),
+    );
+    const order = await offered(key);
+    expect(order).toHaveLength(5);
+    expect(order.at(-1)).toBe(first);
+  });
+
+  it("rank claimed tickets without editing them, and record it", async () => {
+    const key = await project();
+    await updateProject({ key, ordering: "rank" });
+    const one = await item(key, { status: "todo" });
+    const two = await item(key, { status: "todo" });
+    await claimItem(agent("worker"), { key: two });
+    const { revision } = await detail(two);
+    expect(await rankItem(agent("lead"), { key: two, before: one })).toEqual({
+      key: two,
+      projectKey: key,
+      changed: true,
+    });
+    expect(
+      (await rankItem(agent("lead"), { key: two, before: one })).changed,
+    ).toBe(false);
+    expect((await detail(two)).revision).toBe(revision);
+    const history = await getTimeline(database.db, two, {
+      include: ["activity"],
+    });
+    expect(
+      history.entries.filter(
+        (entry) => entry.type === "activity" && entry.kind === "ranked",
+      ),
+    ).toEqual([expect.objectContaining({ data: { before: one } })]);
+
+    const elsewhere = await item(await project());
+    for (const input of [
+      { key: two },
+      { key: two, before: one, after: one },
+      { key: two, before: two },
+      { key: two, before: elsewhere },
+    ]) {
+      await expectRefusal(rankItem(owner, input), "invalid");
+    }
+  });
+
+  it("only break ties when find_work spans projects", async () => {
+    const ranked = await project();
+    const plain = await project();
+    const create = (key: string, priority: string) =>
+      item(key, { status: "todo", priority });
+    const old = await create(ranked, "medium");
+    const middle = await create(plain, "medium");
+    const recent = await create(ranked, "medium");
+    const urgent = await create(plain, "urgent");
+    const low = await create(ranked, "low");
+    await updateProject({ key: ranked, ordering: "rank" });
+    await rankItem(owner, { key: low, before: old });
+    await rankItem(owner, { key: recent, before: old });
+    const all = (await findWork(database.db, { limit: 50 }))
+      .map((entry) => entry.key)
+      .filter((key) => key.startsWith(ranked) || key.startsWith(plain));
+    expect(all).toEqual([urgent, recent, old, middle, low]);
   });
 });

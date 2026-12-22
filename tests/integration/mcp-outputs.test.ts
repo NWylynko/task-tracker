@@ -395,6 +395,16 @@ describe("MCP tool outputs (TT-5)", () => {
       force: true,
       note: "Stale.",
     });
+    await ok("manage_project", {
+      action: "update",
+      key: "OUT",
+      ordering: "rank",
+    });
+    const ranked = await ok("rank_item", { key: "OUT-3", before: "OUT-2" });
+    expect(ranked.changed).toBe(true);
+    expect(typeof ranked.rank).toBe("number");
+    await ok("get_item", { key: "OUT-3" });
+    await ok("find_work", { project: "OUT" });
     await ok("move_item", { key: "OUT-1", agent: "fixer", to: "in_review" });
     await ok("record_work", {
       key: "OUT-1",

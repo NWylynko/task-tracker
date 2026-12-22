@@ -17,6 +17,7 @@ import { attachmentSettings } from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
 import { allowedMoves } from "@/server/domain/pipeline";
 import {
+  getProject,
   LIVE_WITHIN_DAYS,
   listLabels,
   listProjects,
@@ -61,6 +62,10 @@ async function Board({
   };
   let board;
   try {
+    if ((await getProject(tx, key)).ordering === "rank") {
+      // A ranked project shows no priorities, so it can't filter by them.
+      itemFilters.priority = undefined;
+    }
     board = await projectBoard(tx, key, itemFilters, {
       liveWithinDays: filters.live === "all" ? null : LIVE_WITHIN_DAYS,
     });
@@ -120,9 +125,10 @@ async function Board({
           ) : null}
         </div>
         <CreateItemDialog
-          projects={projects.map(({ key: projectKey, name }) => ({
+          projects={projects.map(({ key: projectKey, name, ordering }) => ({
             key: projectKey,
             name,
+            ordering,
           }))}
           attachmentSettings={attachmentSettings()}
           defaultProject={board.project.key}
@@ -136,11 +142,12 @@ async function Board({
       <FilterBar
         labels={labels.map(({ name, color }) => ({ name, color }))}
         ownerName={owner.name}
+        ranked={board.order !== null}
       />
       {total === 0 &&
       (filters.q ||
         filters.type.length ||
-        filters.priority.length ||
+        (board.order === null && filters.priority.length) ||
         filters.label.length ||
         filters.for) ? (
         <p className="px-4 py-6 text-sm text-muted-foreground">
@@ -150,6 +157,7 @@ async function Board({
       <ReadyToDeploy items={ready.items} total={ready.total} />
       <StageBoard
         showAllHref={`?${showAll.toString()}`}
+        order={board.order}
         groups={board.groups.map((group) => ({
           status: group.status,
           meaning: group.meaning,

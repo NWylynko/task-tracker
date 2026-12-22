@@ -12,6 +12,7 @@ import {
   WorkChipView,
 } from "@/components/item-meta";
 import { Badge } from "@/components/ui/badge";
+import { STATUS_META } from "@/lib/display";
 import { cn } from "@/lib/utils";
 import type { ItemSummary } from "@/server/domain/queries";
 
@@ -52,7 +53,26 @@ export function ItemRow({
       )}
       {...props}
     >
-      <PriorityIcon priority={item.priority} />
+      {item.ordering === "priority" ? (
+        <PriorityIcon priority={item.priority} />
+      ) : (
+        // Its place in the stage; meaningless among other projects' tickets.
+        <span
+          className="min-w-4 shrink-0 text-center text-xs text-muted-foreground tabular-nums"
+          title={
+            project || item.rank === null
+              ? undefined
+              : `Number ${String(item.rank)} in ${STATUS_META[item.status].label}`
+          }
+        >
+          {project || item.rank === null ? null : (
+            <>
+              <span className="sr-only">Rank </span>
+              {item.rank}
+            </>
+          )}
+        </span>
+      )}
       <span className="hidden w-[4.5rem] shrink-0 font-mono text-xs text-muted-foreground sm:inline">
         {item.key}
       </span>

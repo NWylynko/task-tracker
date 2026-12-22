@@ -34,9 +34,12 @@ function toggle<T>(list: T[], value: T): T[] {
 export function FilterBar({
   labels,
   ownerName,
+  ranked,
 }: {
   labels: { name: string; color: LabelColor }[];
   ownerName: string;
+  /** The project has a strict order instead of priorities. */
+  ranked: boolean;
 }) {
   const [pending, startTransition] = useTransition();
   const [filters, setFilters] = useQueryStates(boardFilterParsers, {
@@ -45,7 +48,7 @@ export function FilterBar({
   });
   const active =
     filters.type.length +
-    filters.priority.length +
+    (ranked ? 0 : filters.priority.length) +
     filters.label.length +
     (filters.claim ? 1 : 0) +
     (filters.for ? 1 : 0) +
@@ -104,25 +107,29 @@ export function FilterBar({
               <TypeIcon type={type} /> {TYPE_META[type].label}
             </DropdownMenuCheckboxItem>
           ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Priority</DropdownMenuLabel>
-          {ITEM_PRIORITIES.map((priority) => (
-            <DropdownMenuCheckboxItem
-              key={priority}
-              checked={filters.priority.includes(priority)}
-              onSelect={(event) => {
-                event.preventDefault();
-              }}
-              onCheckedChange={() =>
-                void setFilters({
-                  priority: toggle(filters.priority, priority),
-                })
-              }
-            >
-              <PriorityIcon priority={priority} />{" "}
-              {PRIORITY_META[priority].label}
-            </DropdownMenuCheckboxItem>
-          ))}
+          {ranked ? null : (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Priority</DropdownMenuLabel>
+              {ITEM_PRIORITIES.map((priority) => (
+                <DropdownMenuCheckboxItem
+                  key={priority}
+                  checked={filters.priority.includes(priority)}
+                  onSelect={(event) => {
+                    event.preventDefault();
+                  }}
+                  onCheckedChange={() =>
+                    void setFilters({
+                      priority: toggle(filters.priority, priority),
+                    })
+                  }
+                >
+                  <PriorityIcon priority={priority} />{" "}
+                  {PRIORITY_META[priority].label}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </>
+          )}
           {labels.length > 0 ? (
             <>
               <DropdownMenuSeparator />

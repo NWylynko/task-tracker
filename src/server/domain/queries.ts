@@ -36,6 +36,7 @@ import {
   type CommentKind,
   type HoldKind,
   type ItemPriority,
+  type ProjectOrdering,
   type ItemStatus,
   type ItemType,
   type LabelColor,
@@ -54,6 +55,7 @@ import {
   STAGES,
   type AllowedMove,
 } from "./pipeline";
+import { PRIORITY_ORDER } from "./ranking";
 import { workRef } from "./work";
 
 /* ---------------------------------------------------------- blocker rule */
@@ -126,6 +128,10 @@ export type ItemSummary = {
   title: string;
   type: ItemType;
   priority: ItemPriority;
+  /** How its project orders tickets; a ranked one doesn't show priorities. */
+  ordering: ProjectOrdering;
+  /** Its place in its stage, from 1, in a ranked project (null while held). */
+  rank: number | null;
   status: ItemStatus;
   hold: HoldInfo | null;
   claim: ClaimInfo | null;
@@ -233,7 +239,8 @@ function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
-const PRIORITY_ORDER = sql`array_position(array['urgent','high','medium','low','none']::item_priority[], ${items.priority})`;
+/** The place in the ranking; the same for all in a project that has none. */
+const RANK_ORDER = sql`case when ${projects.ordering} = 'rank' then ${items.rank} end asc nulls last`;
 
 const baseItemColumns = {
   id: items.id,
@@ -242,6 +249,7 @@ const baseItemColumns = {
   title: items.title,
   type: items.type,
   priority: items.priority,
+  ordering: projects.ordering,
   status: items.status,
   holdKind: items.holdKind,
   holdReason: items.holdReason,
@@ -264,6 +272,7 @@ type BaseRow = {
   title: string;
   type: ItemType;
   priority: ItemPriority;
+  ordering: ProjectOrdering;
   status: ItemStatus;
   holdKind: HoldKind | null;
   holdReason: string | null;
@@ -279,6 +288,41 @@ type BaseRow = {
   statusChangedAt: Date;
 };
 
+/** Each ranked project's items by place in their stage, from 1. */
+async function ranksInStage(
+  tx: Executor,
+  rows: BaseRow[],
+): Promise<Map<string, number>> {
+  const ids = rows
+    .filter((row) => row.ordering === "rank")
+    .map((row) => row.id);
+  if (ids.length === 0) return new Map();
+  const placed = tx
+    .select({
+      id: items.id,
+      place:
+        sql<number>`row_number() over (partition by ${items.projectId}, ${items.status} order by ${items.rank})`
+          .mapWith(Number)
+          .as("place"),
+    })
+    .from(items)
+    .where(
+      and(
+        isNull(items.holdKind),
+        inArray(
+          items.projectId,
+          tx
+            .select({ projectId: items.projectId })
+            .from(items)
+            .where(inArray(items.id, ids)),
+        ),
+      ),
+    )
+    .as("placed");
+  const places = await tx.select().from(placed).where(inArray(placed.id, ids));
+  return new Map(places.map(({ id, place }) => [id, place]));
+}
+
 /** Loads labels, questions, work, sub-items and claim activity for rows. */
 async function summarize(
   tx: Executor,
@@ -288,6 +332,7 @@ async function summarize(
   const ids = rows.map((row) => row.id);
 
   const [
+    places,
     labelRows,
     questionRows,
     workRows,
@@ -297,6 +342,7 @@ async function summarize(
     commentRows,
     connectionRows,
   ] = await Promise.all([
+    ranksInStage(tx, rows),
     tx
       .select({
         itemId: itemLabels.itemId,
@@ -446,6 +492,8 @@ async function summarize(
       title: row.title,
       type: row.type,
       priority: row.priority,
+      ordering: row.ordering,
+      rank: places.get(row.id) ?? null,
       status: row.status,
       hold:
         row.holdKind && row.holdReason !== null
@@ -594,6 +642,7 @@ export async function searchItems(
     .where(where)
     .orderBy(
       ...(rank ? [desc(rank)] : []),
+      ...(filters.project ? [RANK_ORDER] : []),
       asc(PRIORITY_ORDER),
       desc(items.updatedAt),
     )
@@ -623,6 +672,7 @@ export type ProjectView = {
   name: string;
   description: string;
   repos: string[];
+  ordering: ProjectOrdering;
   website: string | null;
   archived: boolean;
 };
@@ -644,6 +694,8 @@ export async function projectBoard(
   project: ProjectView;
   groups: BoardGroup[];
   held: Record<HoldKind, number>;
+  /** A ranked project's keys across all stages, top first; else null. */
+  order: string[] | null;
 }> {
   const project = await getProject(tx, projectKey);
   const filters = parseInput(itemFiltersSchema, rawFilters);
@@ -672,7 +724,12 @@ export async function projectBoard(
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(and(...conditions, ...(visible ? [visible] : [])))
     .orderBy(
-      ...(rank ? [desc(rank)] : []),
+      // A strict order stays put, whatever the search.
+      ...(project.ordering === "rank"
+        ? [asc(items.rank)]
+        : rank
+          ? [desc(rank)]
+          : []),
       asc(PRIORITY_ORDER),
       desc(items.updatedAt),
     );
@@ -705,6 +762,7 @@ export async function projectBoard(
       name: project.name,
       description: project.description,
       repos: project.repos,
+      ordering: project.ordering,
       website: project.website,
       archived: project.archivedAt !== null,
     },
@@ -716,6 +774,8 @@ export async function projectBoard(
       hidden: stage.status === "live" ? hidden : 0,
     })),
     held,
+    order:
+      project.ordering === "rank" ? summaries.map((item) => item.key) : null,
   };
 }
 
@@ -750,7 +810,12 @@ export async function itemNeighbours(
       ),
     )
     // The status enum is declared in pipeline order.
-    .orderBy(asc(items.status), asc(PRIORITY_ORDER), desc(items.updatedAt));
+    .orderBy(
+      asc(items.status),
+      RANK_ORDER,
+      asc(PRIORITY_ORDER),
+      desc(items.updatedAt),
+    );
   const index = rows.findIndex((row) => row.number === number);
   const keyAt = (at: number) => {
     const row = rows[at];
@@ -827,6 +892,7 @@ export async function listProjects(
       name: project.name,
       description: project.description,
       repos: project.repos,
+      ordering: project.ordering,
       website: project.website,
       archived: project.archivedAt !== null,
       counts: byStatus,
@@ -1235,7 +1301,9 @@ export async function getTimeline(
 /**
  * Tickets an agent can pick up now: Todo, unclaimed, not the owner's, not
  * held, no open questions, and not blocked by an unfinished item (see blockerDone).
- * Highest priority first, then the longest waiting.
+ * Highest priority first, then the longest waiting. In a ranked project, in
+ * the order of its ranking; across projects its tickets of one priority stay
+ * together in that order, placed by the one that has waited longest.
  */
 export async function findWork(
   tx: Executor,
@@ -1296,7 +1364,18 @@ export async function findWork(
         ),
       ),
     )
-    .orderBy(asc(PRIORITY_ORDER), asc(items.statusChangedAt))
+    .orderBy(
+      ...(options.project
+        ? [RANK_ORDER, asc(PRIORITY_ORDER)]
+        : [
+            asc(PRIORITY_ORDER),
+            sql`min(${items.statusChangedAt}) over (partition by ${items.priority},
+              case when ${projects.ordering} = 'rank' then ${items.projectId} else ${items.id} end)`,
+            asc(items.projectId),
+            RANK_ORDER,
+          ]),
+      asc(items.statusChangedAt),
+    )
     .limit(Math.min(Math.max(options.limit ?? 10, 1), 50));
   return summarize(tx, rows);
 }
