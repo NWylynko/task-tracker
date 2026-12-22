@@ -604,6 +604,7 @@ export type ProjectView = {
   name: string;
   description: string;
   repos: string[];
+  website: string | null;
   archived: boolean;
 };
 
@@ -679,6 +680,7 @@ export async function projectBoard(
       name: project.name,
       description: project.description,
       repos: project.repos,
+      website: project.website,
       archived: project.archivedAt !== null,
     },
     groups: STAGES.map((stage) => ({
@@ -758,6 +760,7 @@ export async function listProjects(
       name: project.name,
       description: project.description,
       repos: project.repos,
+      website: project.website,
       archived: project.archivedAt !== null,
       counts: byStatus,
       held: held.find((row) => row.projectId === project.id)?.value ?? 0,

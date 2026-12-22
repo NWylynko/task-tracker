@@ -66,13 +66,26 @@ export const repoSchema = z
 
 export const labelNameSchema = z.string().trim().min(1).max(50);
 
+export const linkUrlSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .regex(/^https:\/\/\S+$/, "Links must be https:// URLs, without spaces.")
+  .pipe(z.url({ protocol: /^https$/, error: "Links must be https:// URLs." }))
+  .describe("An https:// URL outside the tracker (Linear, GitHub, a doc)");
+
 /* --------------------------------------------------------------- projects */
+
+export const websiteSchema = linkUrlSchema
+  .nullable()
+  .describe("The project's live site, an https:// URL; null clears it");
 
 export const createProjectInput = z.object({
   key: projectKeySchema,
   name: z.string().trim().min(1).max(100),
   description: markdownSchema.optional(),
   repos: z.array(repoSchema).max(20).optional(),
+  website: websiteSchema.optional(),
 });
 
 export const updateProjectInput = z.object({
@@ -80,6 +93,7 @@ export const updateProjectInput = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   description: markdownSchema.optional(),
   repos: z.array(repoSchema).max(20).optional(),
+  website: websiteSchema.optional(),
   archived: z.boolean().optional(),
 });
 
@@ -226,14 +240,6 @@ export const linkItemsInput = z.object({
 });
 
 /* --------------------------------------------------------- external links */
-
-export const linkUrlSchema = z
-  .string()
-  .trim()
-  .max(2000)
-  .regex(/^https:\/\/\S+$/, "Links must be https:// URLs, without spaces.")
-  .pipe(z.url({ protocol: /^https$/, error: "Links must be https:// URLs." }))
-  .describe("An https:// URL outside the tracker (Linear, GitHub, a doc)");
 
 export const addLinkInput = z.object({
   key: itemKeySchema,

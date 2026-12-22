@@ -204,6 +204,7 @@ export const projectOut = z.object({
   name: z.string(),
   description: z.string(),
   repos: z.array(z.string()),
+  website: z.string().nullable(),
   archived: z.boolean(),
   counts: z.record(z.string(), z.number()),
   held: z.number(),
@@ -470,6 +471,7 @@ export function toProjectOut(project: ProjectSummary) {
     name: project.name,
     description: project.description,
     repos: [...project.repos],
+    website: project.website,
     archived: project.archived,
     counts: { ...project.counts },
     held: project.held,
@@ -728,6 +730,7 @@ export function projectLine(project: ProjectSummary): string {
   const extra = [
     project.archived ? "archived" : null,
     project.repos.length > 0 ? `repos: ${project.repos.join(", ")}` : null,
+    project.website === null ? null : `website: ${project.website}`,
     project.held > 0 ? `held ${String(project.held)}` : null,
     project.openQuestions > 0
       ? `open questions ${String(project.openQuestions)}`

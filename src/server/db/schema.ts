@@ -135,6 +135,8 @@ export const projects = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /** The live site (https), linked from the project's card and header. */
+    website: text(),
     nextNumber: integer().notNull().default(1),
     archivedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),

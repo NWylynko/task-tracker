@@ -73,6 +73,7 @@ test("every screen meets WCAG 2.2 AA, in light and dark", async ({
     name,
     description: "Every state a ticket can be in.",
     repos: [repo],
+    website: `https://${key.toLowerCase()}.example.com`,
   });
   await callTool(agent, "manage_labels", {
     action: "create",

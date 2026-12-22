@@ -19,6 +19,7 @@ type Project = {
   name: string;
   description: string;
   repos: string[];
+  website: string | null;
   archived: boolean;
 };
 
@@ -26,6 +27,7 @@ export function ProjectSettings({ project }: { project: Project }) {
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [repos, setRepos] = useState(project.repos.join(", "));
+  const [website, setWebsite] = useState(project.website ?? "");
   const { pending, run } = useAction();
   const parsedRepos = repos
     .split(/[\s,]+/)
@@ -34,7 +36,8 @@ export function ProjectSettings({ project }: { project: Project }) {
   const dirty =
     name !== project.name ||
     description !== project.description ||
-    parsedRepos.join(",") !== project.repos.join(",");
+    parsedRepos.join(",") !== project.repos.join(",") ||
+    website.trim() !== (project.website ?? "");
 
   return (
     <form
@@ -49,6 +52,7 @@ export function ProjectSettings({ project }: { project: Project }) {
               name,
               description,
               repos: parsedRepos,
+              website: website.trim() || null,
             }),
           {
             success: `Saved ${project.key}`,
@@ -114,6 +118,22 @@ export function ProjectSettings({ project }: { project: Project }) {
           />
           <FieldDescription>
             Agents use the first one as the default repo for work records.
+          </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${project.key}-website`}>Website</FieldLabel>
+          <Input
+            id={`${project.key}-website`}
+            type="url"
+            value={website}
+            onChange={(event) => {
+              setWebsite(event.target.value);
+            }}
+            placeholder="https://example.com"
+          />
+          <FieldDescription>
+            Linked from the project&apos;s card and header. Leave empty for
+            none.
           </FieldDescription>
         </Field>
         <Field>

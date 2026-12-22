@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CreateProjectDialog } from "@/components/create-project-dialog";
 import { StatusIcon } from "@/components/item-meta";
+import { ProjectLinks } from "@/components/project-links";
 import { STATUS_META } from "@/lib/display";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,55 +79,60 @@ async function ProjectCards() {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {projects.map((project) => (
-        <Link
+        // The title's link covers the card; the outbound links sit above it.
+        <Card
           key={project.key}
-          href={`/projects/${project.key}`}
-          className="group"
+          className="relative h-full transition-shadow hover:ring-foreground/30"
         >
-          <Card className="h-full transition-colors group-hover:border-foreground/30">
-            <CardHeader>
-              <CardTitle className="flex items-baseline gap-2">
-                {project.name}
+          <CardHeader>
+            <CardTitle>
+              <Link
+                href={`/projects/${project.key}`}
+                className="flex items-baseline gap-2 outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+              >
+                <span className="min-w-0 break-words">{project.name}</span>
                 <span className="font-mono text-xs font-normal text-muted-foreground">
                   {project.key}
                 </span>
-              </CardTitle>
-              {project.description ? (
-                <CardDescription className="line-clamp-2">
-                  {project.description}
-                </CardDescription>
-              ) : null}
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                {ITEM_STATUSES.map((status) => (
-                  <li
-                    key={status}
-                    className="flex items-center gap-1.5"
-                    title={STATUS_META[status].label}
-                  >
-                    <StatusIcon status={status} className="size-3.5" />
-                    <span className="text-muted-foreground">
-                      {STATUS_META[status].label}
-                    </span>
-                    <span className="tabular-nums">
-                      {project.counts[status]}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-xs text-muted-foreground">
-                {project.openQuestions > 0 ? (
-                  <span className="text-amber-700 dark:text-amber-300">
-                    {project.openQuestions} open question
-                    {project.openQuestions === 1 ? "" : "s"} ·{" "}
+              </Link>
+            </CardTitle>
+            {project.description ? (
+              <CardDescription className="line-clamp-2">
+                {project.description}
+              </CardDescription>
+            ) : null}
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              {ITEM_STATUSES.map((status) => (
+                <li
+                  key={status}
+                  className="flex items-center gap-1.5"
+                  title={STATUS_META[status].label}
+                >
+                  <StatusIcon status={status} className="size-3.5" />
+                  <span className="text-muted-foreground">
+                    {STATUS_META[status].label}
                   </span>
-                ) : null}
-                {project.held} on hold
-              </p>
-            </CardContent>
-          </Card>
-        </Link>
+                  <span className="tabular-nums">{project.counts[status]}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              {project.openQuestions > 0 ? (
+                <span className="text-amber-700 dark:text-amber-300">
+                  {project.openQuestions} open question
+                  {project.openQuestions === 1 ? "" : "s"} ·{" "}
+                </span>
+              ) : null}
+              {project.held} on hold
+            </p>
+            <ProjectLinks
+              project={project}
+              className="relative z-10 w-fit max-w-full"
+            />
+          </CardContent>
+        </Card>
       ))}
     </div>
   );

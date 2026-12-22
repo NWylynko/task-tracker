@@ -120,7 +120,7 @@ async function Projects() {
     <div className="flex flex-col gap-3">
       {projects.map((project) => (
         <ProjectSettings
-          key={`${project.key}-${project.name}-${project.repos.join(",")}-${String(project.archived)}`}
+          key={`${project.key}-${project.name}-${project.repos.join(",")}-${project.website ?? ""}-${String(project.archived)}`}
           project={project}
         />
       ))}
