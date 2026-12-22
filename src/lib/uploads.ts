@@ -7,7 +7,7 @@
  */
 export const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 
-/** Upload settings the server hands to the item page. */
+/** Upload settings the server hands to the web app's editors. */
 export type AttachmentSettings = {
   enabled: boolean;
   /** Maximum sizes in bytes. */

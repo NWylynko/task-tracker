@@ -1,5 +1,5 @@
 {
-  "id": "56229d0b-01c3-407e-b9d8-dd86d79f2a7d",
+  "id": "c88d06b9-2a11-4b07-8225-e9bb04cb85c8",
   "prevId": "93c0e2b5-0b9e-4bd5-8334-ad6b3a10ca89",
   "version": "7",
   "dialect": "postgresql",
@@ -481,7 +481,7 @@
           "name": "item_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "comment_id": {
           "name": "comment_id",
@@ -1576,12 +1576,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::text[]"
-        },
-        "website": {
-          "name": "website",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "next_number": {
           "name": "next_number",

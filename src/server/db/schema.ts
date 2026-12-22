@@ -427,9 +427,8 @@ export const attachments = pgTable(
   "attachments",
   {
     id: id(),
-    itemId: uuid()
-      .notNull()
-      .references(() => items.id, { onDelete: "cascade" }),
+    /** Null while pending: uploaded in the create dialog, item not created. */
+    itemId: uuid().references(() => items.id, { onDelete: "cascade" }),
     commentId: uuid().references(() => comments.id, { onDelete: "cascade" }),
     uploaderKind: actorKind().notNull(),
     uploaderName: text().notNull(),
