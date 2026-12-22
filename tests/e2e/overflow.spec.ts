@@ -190,7 +190,11 @@ test("unbroken names and titles wrap instead of widening the page", async ({
   await callTool(client, "record_work", work);
   await callTool(client, "post_progress", { ...work, body: "Started." });
   await callTool(client, "add_comment", { ...on, body: "Taking this one." });
-  await callTool(client, "ask_questions", { ...on, questions: ["Which one?"] });
+  const options = ["W".repeat(500), "M".repeat(500)];
+  await callTool(client, "ask_questions", {
+    ...on,
+    questions: [{ body: "Which one?", options, recommended: 1 }],
+  });
   await callTool(client, "link_items", {
     from: blocker,
     to: itemKey,
@@ -229,6 +233,19 @@ test("unbroken names and titles wrap instead of widening the page", async ({
     await history.getByRole("button", { name: /progress update/ }).click();
     await expect(history).toContainText("Started.");
     await expectNoSideways(page, `ticket ${at}`);
+
+    await page.goto("/inbox");
+    const asked = main.getByRole("list", {
+      name: `Open questions on ${itemKey}`,
+    });
+    await expect(asked).toContainText(`from ${agent}`);
+    for (const button of await asked
+      .getByRole("group", { name: "Options for Q1" })
+      .getByRole("button")
+      .all()) {
+      await expectInViewport(page, button);
+    }
+    await expectNoSideways(page, `inbox ${at}`);
 
     await page.goto("/settings");
     const seen = main
