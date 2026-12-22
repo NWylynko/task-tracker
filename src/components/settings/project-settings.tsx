@@ -11,14 +11,28 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { PROJECT_ORDERINGS, type ProjectOrdering } from "@/lib/enums";
 import { useAction } from "@/lib/use-action";
+
+const ORDERING_LABELS: Record<ProjectOrdering, string> = {
+  priority: "By priority",
+  rank: "By ranking",
+};
 
 type Project = {
   key: string;
   name: string;
   description: string;
   repos: string[];
+  ordering: ProjectOrdering;
   website: string | null;
   archived: boolean;
 };
@@ -27,6 +41,7 @@ export function ProjectSettings({ project }: { project: Project }) {
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [repos, setRepos] = useState(project.repos.join(", "));
+  const [ordering, setOrdering] = useState(project.ordering);
   const [website, setWebsite] = useState(project.website ?? "");
   const { pending, run } = useAction();
   const parsedRepos = repos
@@ -36,6 +51,7 @@ export function ProjectSettings({ project }: { project: Project }) {
   const dirty =
     name !== project.name ||
     description !== project.description ||
+    ordering !== project.ordering ||
     parsedRepos.join(",") !== project.repos.join(",") ||
     website.trim() !== (project.website ?? "");
 
@@ -52,6 +68,7 @@ export function ProjectSettings({ project }: { project: Project }) {
               name,
               description,
               repos: parsedRepos,
+              ...(ordering !== project.ordering ? { ordering } : {}),
               website: website.trim() || null,
             }),
           {
@@ -118,6 +135,36 @@ export function ProjectSettings({ project }: { project: Project }) {
           />
           <FieldDescription>
             Agents use the first one as the default repo for work records.
+          </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${project.key}-ordering`}>
+            Ticket order
+          </FieldLabel>
+          <Select
+            value={ordering}
+            onValueChange={(value) => {
+              setOrdering(value as ProjectOrdering);
+            }}
+          >
+            <SelectTrigger
+              id={`${project.key}-ordering`}
+              className="w-full sm:w-64"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PROJECT_ORDERINGS.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {ORDERING_LABELS[value]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldDescription>
+            {ordering === "rank"
+              ? "One strict order, which you set by dragging tickets. Priorities are hidden but kept."
+              : "Urgent tickets first, then high, medium and low."}
           </FieldDescription>
         </Field>
         <Field>

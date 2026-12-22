@@ -1,4 +1,4 @@
-import { expect, test, uniqueKey } from "./fixtures";
+import { createProject, expect, test, uniqueKey } from "./fixtures";
 import { callTool, signInAgent } from "./support/agent";
 
 /** TT-35: steps only the owner can do, filed by agents. */
@@ -164,4 +164,48 @@ test("the owner takes a ticket and hands it back", async ({
   await box.click();
   await expect(box).not.toBeChecked();
   await expect(history).toContainText("handed it back to the agents");
+});
+
+test("the new-item dialog marks a ticket as the owner's (TT-38)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const key = uniqueKey("D");
+  await createProject(page, key);
+  await page.getByRole("button", { name: "New item" }).click();
+  const dialog = page.getByRole("dialog");
+  const box = dialog.getByRole("checkbox", { name: "Owner's to do" });
+  await expect(box).not.toBeChecked();
+  await dialog.getByLabel("Title").fill("Pay the domain invoice");
+  await box.focus();
+  await page.keyboard.press("Space");
+  await expect(box).toBeChecked();
+  await box.scrollIntoViewIfNeeded();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(390);
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toBeHidden();
+  const row = page.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Pay the domain invoice" }),
+  });
+  await expect(row).toContainText("Owner");
+
+  // A sub-item can be the owner's too, and the choice isn't remembered.
+  await page.goto(`/${key}-1`);
+  await expect(
+    page.getByRole("checkbox", { name: "Owner's to do" }),
+  ).toBeChecked();
+  await page.getByRole("button", { name: "Add sub-item" }).click();
+  await expect(box).not.toBeChecked();
+  await dialog.getByLabel("Title").fill("Find the card");
+  await box.click();
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.goto("/manual");
+  for (const item of [`${key}-1`, `${key}-2`]) {
+    await expect(
+      page.getByRole("button", { name: `Done: ${item}` }),
+    ).toBeVisible();
+  }
 });

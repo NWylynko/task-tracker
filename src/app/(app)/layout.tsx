@@ -17,12 +17,17 @@ import { attachmentSettings } from "@/server/domain/attachments";
 import { listProjects } from "@/server/domain/queries";
 
 async function Palette() {
-  await getOwner();
+  const owner = await getOwner();
   const projects = await listProjects(db());
   return (
     <CommandPalette
-      projects={projects.map(({ key, name }) => ({ key, name }))}
+      projects={projects.map(({ key, name, ordering }) => ({
+        key,
+        name,
+        ordering,
+      }))}
       attachmentSettings={attachmentSettings()}
+      ownerName={owner.name}
     />
   );
 }

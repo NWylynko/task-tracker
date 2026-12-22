@@ -267,6 +267,8 @@ async function Item({
               moves={item.allowedMoves}
               type={item.type}
               priority={item.priority}
+              ordering={item.ordering}
+              rank={item.rank}
               labels={item.labels}
               allLabels={allLabels.map(({ name, color }) => ({ name, color }))}
               parent={item.parent}
@@ -316,8 +318,15 @@ async function Item({
             title={`Sub-items${item.children.length > 0 ? ` (${String(item.subItems.live)}/${String(item.children.length)} live)` : ""}`}
             action={
               <CreateItemDialog
-                projects={[{ key: item.projectKey, name: item.projectKey }]}
+                projects={[
+                  {
+                    key: item.projectKey,
+                    name: item.projectKey,
+                    ordering: item.ordering,
+                  },
+                ]}
                 attachmentSettings={uploadSettings}
+                ownerName={owner.name}
                 defaultProject={item.projectKey}
                 parent={item.key}
                 trigger={

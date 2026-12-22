@@ -57,6 +57,8 @@ async function settled(page: Page, project: string) {
 }
 
 type Seeded = {
+  /** A project ordered by rank. */
+  ranked: { key: string; name: string };
   /** The project's key and name. */
   key: string;
   name: string;
@@ -197,8 +199,22 @@ async function seedEveryState(browser: Browser, owner: Page): Promise<Seeded> {
     reason: "Same issue.",
     duplicateOf: ticket,
   });
+  const ranked = { key: `${key}R`, name: `Ranked ${key}` };
+  await callTool(agent, "manage_project", {
+    action: "create",
+    ...ranked,
+    ordering: "rank",
+  });
+  for (const title of ["Ship the importer", "Then the exporter"]) {
+    await callTool(agent, "create_item", {
+      project: ranked.key,
+      title,
+      type: "feature",
+      status: "todo",
+    });
+  }
   await agent.close();
-  return { key, name, ticket, questioned };
+  return { key, name, ticket, questioned, ranked };
 }
 
 /**
@@ -236,6 +252,8 @@ const SCREENS: Record<string, Open> = {
   home: (page, { name }) => visit(page, "/", name),
   board: openBoard,
   item: openItem,
+  "ranked board": (page, { ranked }) =>
+    visit(page, `/projects/${ranked.key}`, ranked.name),
   "item with a question": (page, { questioned, name }) =>
     visit(page, `/${questioned}`, name),
   inbox: (page, { name }) => visit(page, "/inbox", name),

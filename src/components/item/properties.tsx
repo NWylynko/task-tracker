@@ -44,6 +44,7 @@ import {
   ITEM_STATUSES,
   ITEM_TYPES,
   type ItemPriority,
+  type ProjectOrdering,
   type ItemStatus,
   type ItemType,
   type LabelColor,
@@ -133,6 +134,8 @@ export function Properties({
   moves,
   type,
   priority,
+  ordering,
+  rank,
   labels,
   allLabels,
   parent,
@@ -144,6 +147,9 @@ export function Properties({
   moves: Move[];
   type: ItemType;
   priority: ItemPriority;
+  ordering: ProjectOrdering;
+  /** Its place in its stage, in a ranked project. */
+  rank: number | null;
   labels: { name: string; color: LabelColor }[];
   allLabels: { name: string; color: LabelColor }[];
   parent: { key: string; title: string; status: ItemStatus } | null;
@@ -179,29 +185,41 @@ export function Properties({
           </SelectContent>
         </Select>
       </Row>
-      <Row label="Priority">
-        <Select
-          value={priority}
-          disabled={pending}
-          onValueChange={(value) =>
-            void run(() => updateItemAction({ key: itemKey, priority: value }))
-          }
-        >
-          <SelectTrigger size="sm" className="w-full" aria-label="Priority">
-            <SelectValue>
-              <PriorityIcon priority={priority} />{" "}
-              {PRIORITY_META[priority].label}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {ITEM_PRIORITIES.map((value) => (
-              <SelectItem key={value} value={value}>
-                <PriorityIcon priority={value} /> {PRIORITY_META[value].label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Row>
+      {ordering === "rank" ? (
+        <Row label="Rank">
+          <span className="flex min-h-7 items-center">
+            {rank === null
+              ? "None while it's on hold"
+              : `Number ${String(rank)} in ${STATUS_META[status].label}`}
+          </span>
+        </Row>
+      ) : (
+        <Row label="Priority">
+          <Select
+            value={priority}
+            disabled={pending}
+            onValueChange={(value) =>
+              void run(() =>
+                updateItemAction({ key: itemKey, priority: value }),
+              )
+            }
+          >
+            <SelectTrigger size="sm" className="w-full" aria-label="Priority">
+              <SelectValue>
+                <PriorityIcon priority={priority} />{" "}
+                {PRIORITY_META[priority].label}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {ITEM_PRIORITIES.map((value) => (
+                <SelectItem key={value} value={value}>
+                  <PriorityIcon priority={value} /> {PRIORITY_META[value].label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Row>
+      )}
       <Row label="Manual">
         <label className="flex min-h-7 items-center gap-2">
           <Checkbox

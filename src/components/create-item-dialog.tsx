@@ -10,6 +10,7 @@ import { PriorityIcon, TypeIcon } from "@/components/item-meta";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { PRIORITY_META, TYPE_META } from "@/lib/display";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -21,6 +22,8 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
+  FieldContent,
+  FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldTitle,
@@ -40,13 +43,16 @@ import {
   ITEM_TYPES,
   type ItemPriority,
   type ItemType,
+  type ProjectOrdering,
 } from "@/lib/enums";
 import type { AttachmentSettings } from "@/lib/uploads";
 import { useAction } from "@/lib/use-action";
+import { cn } from "@/lib/utils";
 
 type Props = {
-  projects: { key: string; name: string }[];
+  projects: { key: string; name: string; ordering: ProjectOrdering }[];
   attachmentSettings: AttachmentSettings;
+  ownerName: string;
   defaultProject?: string | undefined;
   parent?: string | undefined;
   trigger?: ReactNode;
@@ -63,6 +69,7 @@ const START_STATUSES = [
 export function CreateItemDialog({
   projects,
   attachmentSettings,
+  ownerName,
   defaultProject,
   parent,
   trigger,
@@ -74,6 +81,9 @@ export function CreateItemDialog({
   const setOpen = onOpenChange ?? setInternalOpen;
   const [chosenProject, setProject] = useState<string | null>(null);
   const project = chosenProject ?? defaultProject ?? projects[0]?.key ?? "";
+  /** Its tickets have a strict order, so no priority. */
+  const ranked =
+    projects.find((entry) => entry.key === project)?.ordering === "rank";
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -82,6 +92,7 @@ export function CreateItemDialog({
   const [status, setStatus] = useState<
     (typeof START_STATUSES)[number]["value"]
   >(parent ? "triaged" : "backlog");
+  const [manual, setManual] = useState(false);
   /** Files uploaded in this dialog; Create attaches the ones still used. */
   const [uploads, setUploads] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -96,8 +107,9 @@ export function CreateItemDialog({
         title,
         description,
         type,
-        priority,
+        ...(ranked ? {} : { priority }),
         status,
+        ...(manual ? { owner: true } : {}),
         uploads: uploads.filter((id) => description.includes(id)),
         ...(parent ? { parent } : {}),
       }),
@@ -114,6 +126,7 @@ export function CreateItemDialog({
       setTitle("");
       setDescription("");
       setUploads([]);
+      setManual(false);
       setProject(null);
       setOpen(false);
     }
@@ -212,28 +225,30 @@ export function CreateItemDialog({
                 ))}
               </ToggleGroup>
             </Field>
-            <div className="grid grid-cols-2 gap-4">
-              <Field>
-                <FieldLabel htmlFor="item-priority">Priority</FieldLabel>
-                <Select
-                  value={priority}
-                  onValueChange={(value) => {
-                    setPriority(value as ItemPriority);
-                  }}
-                >
-                  <SelectTrigger id="item-priority" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ITEM_PRIORITIES.map((value) => (
-                      <SelectItem key={value} value={value}>
-                        <PriorityIcon priority={value} />{" "}
-                        {PRIORITY_META[value].label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+            <div className={cn("grid gap-4", !ranked && "grid-cols-2")}>
+              {ranked ? null : (
+                <Field>
+                  <FieldLabel htmlFor="item-priority">Priority</FieldLabel>
+                  <Select
+                    value={priority}
+                    onValueChange={(value) => {
+                      setPriority(value as ItemPriority);
+                    }}
+                  >
+                    <SelectTrigger id="item-priority" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ITEM_PRIORITIES.map((value) => (
+                        <SelectItem key={value} value={value}>
+                          <PriorityIcon priority={value} />{" "}
+                          {PRIORITY_META[value].label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
               <Field>
                 <FieldLabel htmlFor="item-start">Start in</FieldLabel>
                 <Select
@@ -255,6 +270,25 @@ export function CreateItemDialog({
                 </Select>
               </Field>
             </div>
+            <Field orientation="horizontal">
+              <Checkbox
+                id="item-manual"
+                checked={manual}
+                aria-describedby="item-manual-hint"
+                onCheckedChange={(checked) => {
+                  setManual(checked === true);
+                }}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="item-manual">
+                  {ownerName}&apos;s to do
+                </FieldLabel>
+                <FieldDescription id="item-manual-hint">
+                  By hand, so agents leave it alone. It&apos;s listed on the
+                  Manual page.
+                </FieldDescription>
+              </FieldContent>
+            </Field>
             <Field>
               <FieldTitle aria-hidden>Description</FieldTitle>
               {/* Its own provider: on an item's page the surrounding one

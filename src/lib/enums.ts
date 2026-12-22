@@ -39,6 +39,10 @@ export const LABEL_COLORS = [
 ] as const;
 
 export type ItemType = (typeof ITEM_TYPES)[number];
+/** How a project orders its tickets: by priority, or in one strict ranking. */
+export const PROJECT_ORDERINGS = ["priority", "rank"] as const;
+export type ProjectOrdering = (typeof PROJECT_ORDERINGS)[number];
+
 export type ItemPriority = (typeof ITEM_PRIORITIES)[number];
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 export type HoldKind = (typeof HOLD_KINDS)[number];

@@ -29,7 +29,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
-import type { ItemStatus } from "@/lib/enums";
+import type { ItemStatus, ProjectOrdering } from "@/lib/enums";
 import { rememberTrail } from "@/lib/item-trail";
 import type { AttachmentSettings } from "@/lib/uploads";
 
@@ -39,14 +39,16 @@ type Result = {
   status: ItemStatus;
   held: string | null;
 };
-type Project = { key: string; name: string };
+type Project = { key: string; name: string; ordering: ProjectOrdering };
 
 export function CommandPalette({
   projects,
   attachmentSettings,
+  ownerName,
 }: {
   projects: Project[];
   attachmentSettings: AttachmentSettings;
+  ownerName: string;
 }) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -260,6 +262,7 @@ export function CommandPalette({
       <CreateItemDialog
         projects={projects}
         attachmentSettings={attachmentSettings}
+        ownerName={ownerName}
         defaultProject={currentProject}
         open={creating}
         onOpenChange={setCreating}
