@@ -434,7 +434,7 @@ Each milestone ends green in CI with a deployable image.
 
 ## 10. Not in v1
 
-An inbox or cross-project "waiting on me" view, a Linear importer (an agent
+A Linear importer (an agent
 can import by hand over MCP), notifications (email or push), attachments and
 image uploads, cycles,
 estimates, due dates, multiple users, GitHub webhooks, and MCP resource
@@ -442,8 +442,10 @@ subscriptions. The data model leaves room for each of them.
 
 ## 11. Decisions (2026-12-14)
 
-- No inbox for now. The per-project list grouped by stage is the main view;
-  open questions show as a badge and a filter.
+- The per-project list grouped by stage is the main view; open questions show
+  as a badge and a filter. Since 2026-12-22 there is also an Inbox (TT-9):
+  every open question and every ticket in In Review, across projects. Manual
+  tasks stay on the Manual page unless they have an open question.
 - A question asked after Todo blocks nothing. Only entering Todo is gated.
 - Lifting a Park or Cancel keeps the current stage. Moving it back is a
   manual decision.

@@ -18,6 +18,8 @@ import {
   type ClaimInfo,
   type CommentView,
   type HoldInfo,
+  type InboxItem,
+  type InboxProject,
   type ItemDetail,
   type ItemSummary,
   type LinkView,
@@ -135,6 +137,26 @@ const questionOut = z.object({
   withdrawnReason: z.string().nullable(),
   withdrawnBy: z.string().nullable(),
   withdrawnAt: iso.nullable(),
+});
+
+export const inboxItemOut = itemOut.extend({
+  questions: z
+    .array(
+      questionOut.pick({
+        number: true,
+        body: true,
+        options: true,
+        recommended: true,
+        askedBy: true,
+        askedAt: true,
+      }),
+    )
+    .describe("Open questions, for answer_question"),
+  review: z.boolean().describe("In in_review, waiting for the owner's review"),
+  merged: z
+    .boolean()
+    .describe("Merged already: what's left is the deploy, not a review"),
+  waitingSince: iso,
 });
 
 const stackLinkOut = z.object({
@@ -370,6 +392,34 @@ function toQuestionOut(question: QuestionView) {
   };
 }
 
+export function toInboxItemOut(item: InboxItem) {
+  return {
+    ...toItemOut(item),
+    questions: item.questions.map((question) => ({
+      ...question,
+      options: [...question.options],
+    })),
+    review: item.review,
+    merged: item.merged,
+    waitingSince: item.waitingSince,
+  };
+}
+
+export function inboxMarkdown(groups: InboxProject[]): string {
+  if (groups.length === 0) return "Nothing is waiting on the owner.";
+  return groups
+    .map((group) =>
+      [
+        `## ${group.name} (${group.key})`,
+        ...group.items.flatMap((item) => [
+          itemLine(item) + (item.merged ? " · waiting for a deploy" : ""),
+          ...item.questions.flatMap((q) => questionLines(q, "  ")),
+        ]),
+      ].join("\n"),
+    )
+    .join("\n\n");
+}
+
 type StackLink = WorkRecordView["stackedBy"][number];
 
 function toStackLinkOut(link: StackLink) {
@@ -542,6 +592,17 @@ function when(date: Date | string | null): string {
   return new Date(date).toISOString().replace(/\.\d+Z$/, "Z");
 }
 
+/** An open question and its options, indented to nest under a list item. */
+function questionLines(q: InboxItem["questions"][number], indent = "") {
+  return [
+    `${indent}- **Q${String(q.number)}** (asked by ${q.askedBy}): ${q.body}`,
+    ...q.options.map((option, index) => {
+      const pick = q.recommended === index + 1 ? " (recommended)" : "";
+      return `${indent}  ${String(index + 1)}. ${option}${pick}`;
+    }),
+  ];
+}
+
 function claimText(claim: ItemSummary["claim"]): string | null {
   if (!claim) return null;
   return `claimed by ${claim.agent}${claim.stale ? " (stale)" : ""}`;
@@ -649,11 +710,7 @@ export function itemMarkdown(
   if (open.length > 0) {
     out.push("", "## Open questions");
     for (const q of open) {
-      out.push(`- **Q${String(q.number)}** (asked by ${q.askedBy}): ${q.body}`);
-      for (const [index, option] of q.options.entries()) {
-        const pick = q.recommended === index + 1 ? " (recommended)" : "";
-        out.push(`  ${String(index + 1)}. ${option}${pick}`);
-      }
+      out.push(...questionLines(q));
     }
   }
 

@@ -3,9 +3,19 @@ import type { TrackerEvent } from "@/server/domain/events";
 const BOARD = /^\/projects\/([A-Z][A-Z0-9]{1,9})$/;
 const ITEM = /^\/([A-Z][A-Z0-9]{1,9})-\d{1,9}$/;
 
+/** Changes that can add to or take from the Inbox. */
+const INBOX_CHANGES = ["questions", "moved", "held", "hold_lifted", "updated"];
+
 /** Whether a change could alter what the page at `pathname` shows. */
 export function affectsPage(event: TrackerEvent, pathname: string): boolean {
   if (event.type === "labels") return true;
+  // Every page of the app has the sidebar with the Inbox count (TT-9).
+  if (
+    event.type === "item" &&
+    INBOX_CHANGES.includes(event.change) &&
+    !pathname.startsWith("/connect")
+  )
+    return true;
   const board = BOARD.exec(pathname);
   if (board) {
     return (
@@ -23,7 +33,7 @@ export function affectsPage(event: TrackerEvent, pathname: string): boolean {
     return event.type === "project";
   }
   // Tickets from every project.
-  if (pathname === "/manual" || pathname === "/in-progress") return true;
+  if (["/inbox", "/manual", "/in-progress"].includes(pathname)) return true;
   if (pathname.startsWith("/settings")) return event.type !== "item";
   return false;
 }

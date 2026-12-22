@@ -528,6 +528,23 @@ async function summarize(
   });
 }
 
+const isOpenQuestion = and(
+  isNull(questions.answer),
+  isNull(questions.withdrawnAt),
+);
+
+/** The ticket has a question nobody has answered or withdrawn. */
+const hasOpenQuestion = sql<boolean>`exists (select 1 from ${questions}
+  where ${questions.itemId} = ${items.id} and ${isOpenQuestion})`;
+
+const hasWorkIn = (state: WorkState) =>
+  sql`exists (select 1 from ${workRecords}
+    where ${workRecords.itemId} = ${items.id} and ${workRecords.state} = ${state})`;
+
+/** TT-7: merged and waiting for a deploy. */
+const isReadyToDeploy = sql<boolean>`(${items.status} = 'in_review'
+  and ${hasWorkIn("merged")} and not ${hasWorkIn("open")})`;
+
 /** Builds WHERE conditions for item filters. */
 function filterConditions(filters: ItemFilters): SQL[] {
   const conditions: SQL[] = [];
@@ -553,19 +570,13 @@ function filterConditions(filters: ItemFilters): SQL[] {
         where ${itemLabels.itemId} = ${items.id} and lower(${labels.name}) in ${wanted})`,
     );
   }
-  const openQuestion = sql`exists (select 1 from ${questions} where ${questions.itemId} = ${items.id}
-    and ${questions.answer} is null and ${questions.withdrawnAt} is null)`;
-  if (filters.hasOpenQuestions === true) conditions.push(openQuestion);
+  if (filters.hasOpenQuestions === true) conditions.push(hasOpenQuestion);
   if (filters.hasOpenQuestions === false)
-    conditions.push(sql`not ${openQuestion}`);
-  if (filters.readyToDeploy !== undefined) {
-    const record = (state: SQL) =>
-      sql`exists (select 1 from ${workRecords} where ${workRecords.itemId} = ${items.id} and ${state})`;
-    const ready = sql`(${items.status} = 'in_review'
-      and ${record(sql`${workRecords.state} = 'merged'`)}
-      and not ${record(sql`${workRecords.state} = 'open'`)})`;
-    conditions.push(filters.readyToDeploy ? ready : sql`not ${ready}`);
-  }
+    conditions.push(sql`not ${hasOpenQuestion}`);
+  if (filters.readyToDeploy !== undefined)
+    conditions.push(
+      filters.readyToDeploy ? isReadyToDeploy : sql`not ${isReadyToDeploy}`,
+    );
   if (filters.parent) {
     const { projectKey, number } = parseItemKey(filters.parent);
     const parent = alias(items, "parent_item");
@@ -1566,6 +1577,129 @@ export async function manualCount(tx: Executor): Promise<number> {
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(manualWhere);
+  return row?.value ?? 0;
+}
+
+const inboxWhere = (project?: string) =>
+  and(
+    // The owner's own tickets are on the Manual page, not up for review.
+    or(
+      hasOpenQuestion,
+      and(eq(items.status, "in_review"), eq(items.owner, false)),
+    ),
+    isNull(items.holdKind),
+    isNull(projects.archivedAt),
+    ...(project ? [eq(projects.key, project.toUpperCase())] : []),
+  );
+
+export type InboxItem = ItemSummary & {
+  /** The open questions, in the order they were asked. */
+  questions: Pick<
+    QuestionView,
+    "number" | "body" | "options" | "recommended" | "askedBy" | "askedAt"
+  >[];
+  /** In In Review, and an agent's: waiting for the owner to review it. */
+  review: boolean;
+  /** Merged and waiting for a deploy (TT-7's rule). */
+  merged: boolean;
+  /** When it last started waiting: its newest question, or the move to review. */
+  waitingSince: Date;
+};
+
+export type InboxProject = { key: string; name: string; items: InboxItem[] };
+
+/**
+ * TT-9: everything waiting for the owner's answer or review, across all
+ * non-archived projects. Newest first, grouped by project; the project with
+ * the newest entry comes first. Held tickets are left out.
+ */
+export async function inbox(
+  tx: Executor,
+  options: { project?: string } = {},
+): Promise<InboxProject[]> {
+  const rows = await tx
+    .select({
+      ...baseItemColumns,
+      projectName: projects.name,
+      merged: isReadyToDeploy,
+    })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(inboxWhere(options.project));
+  if (rows.length === 0) return [];
+  const [summaries, open] = await Promise.all([
+    summarize(tx, rows),
+    tx
+      .select({
+        itemId: questions.itemId,
+        number: questions.number,
+        body: questions.body,
+        options: questions.options,
+        recommended: questions.recommended,
+        askedBy: questions.askedByName,
+        askedAt: questions.createdAt,
+      })
+      .from(questions)
+      .where(
+        and(
+          inArray(
+            questions.itemId,
+            rows.map((row) => row.id),
+          ),
+          isOpenQuestion,
+        ),
+      )
+      .orderBy(asc(questions.number)),
+  ]);
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const entries = summaries.map((item) => {
+    const row = rowById.get(item.id);
+    if (!row) throw new Error(`inbox: no row for ${item.key}`);
+    const asked = open
+      .filter((question) => question.itemId === item.id)
+      .map(({ itemId: _, ...question }) => question);
+    const review = item.status === "in_review" && !row.owner;
+    const waitingSince = new Date(
+      Math.max(
+        review ? row.statusChangedAt.getTime() : 0,
+        ...asked.map((question) => question.askedAt.getTime()),
+      ),
+    );
+    return {
+      projectName: row.projectName,
+      item: {
+        ...item,
+        questions: asked,
+        review,
+        merged: review && row.merged,
+        waitingSince,
+      },
+    };
+  });
+  entries.sort(
+    (a, b) => b.item.waitingSince.getTime() - a.item.waitingSince.getTime(),
+  );
+  const groups = new Map<string, InboxProject>();
+  for (const { projectName, item } of entries) {
+    const group = groups.get(item.projectKey);
+    if (group) group.items.push(item);
+    else
+      groups.set(item.projectKey, {
+        key: item.projectKey,
+        name: projectName,
+        items: [item],
+      });
+  }
+  return [...groups.values()];
+}
+
+/** How many tickets the Inbox lists, for the sidebar badge. */
+export async function inboxCount(tx: Executor): Promise<number> {
+  const [row] = await tx
+    .select({ value: count() })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(inboxWhere());
   return row?.value ?? 0;
 }
 

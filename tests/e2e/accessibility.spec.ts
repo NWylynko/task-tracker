@@ -256,6 +256,7 @@ const SCREENS: Record<string, Open> = {
     visit(page, `/projects/${ranked.key}`, ranked.name),
   "item with a question": (page, { questioned, name }) =>
     visit(page, `/${questioned}`, name),
+  inbox: (page, { name }) => visit(page, "/inbox", name),
   manual: (page, { name }) => visit(page, "/manual", name),
   parked: (page, { name }) => visit(page, "/parked", name),
   canceled: (page, { name }) => visit(page, "/canceled", name),
