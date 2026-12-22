@@ -12,6 +12,7 @@ import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { ItemRow } from "@/components/board/item-row";
 import { CreateItemDialog } from "@/components/create-item-dialog";
+import { ItemList } from "@/components/item-list";
 import { RelativeTime, StatusIcon } from "@/components/item-meta";
 import { Markdown } from "@/components/markdown";
 import { AttachmentList } from "@/components/attachments/attachment-list";
@@ -20,6 +21,7 @@ import { ClaimCard } from "@/components/item/claim-card";
 import { CommentBox } from "@/components/item/comment-box";
 import { DescriptionEditor } from "@/components/item/description-editor";
 import { HoldMenu, LiftHoldButton } from "@/components/item/hold-controls";
+import { ItemStepper } from "@/components/item/item-stepper";
 import { Properties } from "@/components/item/properties";
 import {
   AskQuestions,
@@ -48,7 +50,11 @@ import {
 } from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
 import { isItemKey } from "@/server/domain/keys";
-import { getItemDetail, listLabels } from "@/server/domain/queries";
+import {
+  getItemDetail,
+  itemNeighbours,
+  listLabels,
+} from "@/server/domain/queries";
 import { readyToFinish } from "@/server/domain/umbrella";
 
 export async function generateMetadata({
@@ -105,9 +111,10 @@ async function Item({
     if (error instanceof DomainError && error.code === "not_found") notFound();
     throw error;
   }
-  const [allLabels, attachments] = await Promise.all([
+  const [allLabels, attachments, neighbours] = await Promise.all([
     listLabels(tx),
     listAttachments(tx, item.key),
+    itemNeighbours(tx, item.key),
   ]);
   const uploadSettings = attachmentSettings();
   const open = item.questions.filter((question) => question.state === "open");
@@ -130,7 +137,8 @@ async function Item({
             <span>/</span>
             <span className="font-mono text-xs">{item.key}</span>
             <StatusIcon status={item.status} className="ml-1" />
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-1">
+              <ItemStepper itemKey={item.key} fallback={neighbours} />
               {item.hold ? null : <HoldMenu itemKey={item.key} />}
             </div>
           </div>
@@ -321,11 +329,11 @@ async function Item({
             }
           >
             {item.children.length > 0 ? (
-              <ul className="rounded-lg border">
+              <ItemList className="rounded-lg border">
                 {item.children.map((child) => (
                   <ItemRow key={child.id} item={child} showStatus />
                 ))}
-              </ul>
+              </ItemList>
             ) : null}
             {readyToFinish(item) ? (
               <p className="text-sm text-muted-foreground">

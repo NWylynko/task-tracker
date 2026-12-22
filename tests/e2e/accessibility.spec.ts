@@ -81,6 +81,7 @@ async function seedEveryState(browser: Browser, owner: Page): Promise<Seeded> {
     name,
     description: "Every state a ticket can be in.",
     repos: [repo],
+    website: `https://${key.toLowerCase()}.example.com`,
   });
   await callTool(agent, "manage_labels", {
     action: "create",
@@ -104,7 +105,7 @@ async function seedEveryState(browser: Browser, owner: Page): Promise<Seeded> {
     labels: [label],
     status: "todo",
     description:
-      "Deliveries **fail** and never retry.\n\n- [ ] backoff\n- [x] logging\n\n```ts\nconst attempts = 5;\n```",
+      "Deliveries **fail** and never retry.\n\n- [ ] backoff\n- [x] logging\n\n```ts\nconst attempts = 5;\n```\n\n>>> Agent notes\nThe worker is in `src/worker.ts`.\n>>>",
   });
   const base = await create("Webhook queue", { status: "todo" });
   const questioned = await create("Export a project as CSV", {

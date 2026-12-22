@@ -1,5 +1,5 @@
 {
-  "id": "eb021236-15ff-45ee-b08b-0a79d3ec2a8b",
+  "id": "4f6d489d-27cf-4524-9432-35d8879f8046",
   "prevId": "c88d06b9-2a11-4b07-8225-e9bb04cb85c8",
   "version": "7",
   "dialect": "postgresql",
@@ -1577,6 +1577,12 @@
           "notNull": true,
           "default": "'{}'::text[]"
         },
+        "website": {
+          "name": "website",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "next_number": {
           "name": "next_number",
           "type": "integer",
@@ -1661,19 +1667,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "options": {
-          "name": "options",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "recommended": {
-          "name": "recommended",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "asked_by_kind": {
           "name": "asked_by_kind",
@@ -1844,10 +1837,6 @@
         "questions_answered_or_withdrawn": {
           "name": "questions_answered_or_withdrawn",
           "value": "NOT (\"questions\".\"answer\" IS NOT NULL AND \"questions\".\"withdrawn_at\" IS NOT NULL)"
-        },
-        "questions_recommended_is_an_option": {
-          "name": "questions_recommended_is_an_option",
-          "value": "\"questions\".\"recommended\" IS NULL OR \"questions\".\"recommended\" BETWEEN 1 AND cardinality(\"questions\".\"options\")"
         }
       },
       "isRLSEnabled": false

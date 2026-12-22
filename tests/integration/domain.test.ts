@@ -17,6 +17,7 @@ import {
   getTimeline,
   inProgressCount,
   inProgressItems,
+  itemNeighbours,
   listProjects,
   myWork,
   projectBoard,
@@ -75,6 +76,41 @@ describe("projects and items", () => {
       "invalid",
       /project key|letters/i,
     );
+  });
+
+  it("sets, keeps and clears a project's website, https only (TT-22)", async () => {
+    const key = await project();
+    const website = async () =>
+      (await listProjects(database.db)).find((entry) => entry.key === key)
+        ?.website;
+    expect(await website()).toBeNull();
+    await updateProject({ key, website: " https://example.com/app " });
+    expect(await website()).toBe("https://example.com/app");
+    // Changing something else leaves it alone.
+    await updateProject({ key, name: "Renamed" });
+    expect(await website()).toBe("https://example.com/app");
+    expect((await projectBoard(database.db, key)).project.website).toBe(
+      "https://example.com/app",
+    );
+    for (const bad of [
+      "http://example.com",
+      "javascript:alert(1)",
+      "example.com",
+      "https://",
+      "https://exa mple.com",
+      "",
+    ]) {
+      await expectRefusal(updateProject({ key, website: bad }), "invalid");
+    }
+    await updateProject({ key, website: null });
+    expect(await website()).toBeNull();
+
+    const created = await createProject({
+      key: `${key}W`,
+      name: "With a site",
+      website: "https://example.org",
+    });
+    expect(created.website).toBe("https://example.org");
   });
 
   it("creates labels on the fly for the owner but not for agents", async () => {
@@ -724,6 +760,40 @@ describe("the In progress page (TT-24)", () => {
     expect(await inProgressCount(database.db)).toBe(
       groups.reduce((sum, group) => sum + group.items.length, 0),
     );
+  });
+});
+
+describe("previous and next in the project's order (TT-26)", () => {
+  it("follows the unfiltered project view, stage by stage", async () => {
+    const key = await project();
+    const todoLow = await item(key, { status: "todo", priority: "low" });
+    const backlog = await item(key);
+    const todoUrgent = await item(key, { status: "todo", priority: "urgent" });
+    const live = await item(key, { status: "todo" });
+    await moveItem(owner, { key: live, to: "live" });
+    const parked = await item(key, { status: "todo", priority: "high" });
+    await holdItem(owner, { key: parked, kind: "parked", reason: "later" });
+
+    const board = await projectBoard(database.db, key);
+    const order = board.groups.flatMap((group) =>
+      group.items.map((entry) => entry.key),
+    );
+    expect(order).toEqual([backlog, todoUrgent, todoLow, live]);
+    for (const [index, ticket] of order.entries()) {
+      expect(await itemNeighbours(database.db, ticket)).toEqual({
+        previous: order[index - 1] ?? null,
+        next: order[index + 1] ?? null,
+      });
+    }
+    // A held ticket is skipped, but still has a place to step from.
+    expect(await itemNeighbours(database.db, parked)).toEqual({
+      previous: todoUrgent,
+      next: todoLow,
+    });
+    expect(await itemNeighbours(database.db, `${key}-999`)).toEqual({
+      previous: null,
+      next: null,
+    });
   });
 });
 
