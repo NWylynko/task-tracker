@@ -316,6 +316,7 @@ async function Item({
                   },
                 ]}
                 attachmentSettings={uploadSettings}
+                ownerName={owner.name}
                 defaultProject={item.projectKey}
                 parent={item.key}
                 trigger={
