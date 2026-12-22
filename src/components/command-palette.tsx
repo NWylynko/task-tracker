@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
 import type { ItemStatus } from "@/lib/enums";
+import { rememberTrail } from "@/lib/item-trail";
 import type { AttachmentSettings } from "@/lib/uploads";
 
 type Result = {
@@ -191,6 +192,7 @@ export function CommandPalette({
                     key={result.key}
                     value={`item-${result.key}`}
                     onSelect={() => {
+                      rememberTrail(results.map(({ key }) => key));
                       go(`/${result.key}`);
                     }}
                   >

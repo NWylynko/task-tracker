@@ -386,7 +386,10 @@ pnpm db:seed                         # optional: a demo project to click around 
 pnpm dev                             # http://localhost:3000
 ```
 
-Press <kbd>⌘K</kbd> to search, or <kbd>C</kbd> to create an item.
+Press <kbd>⌘K</kbd> to search, or <kbd>C</kbd> to create an item. On a ticket,
+<kbd>←</kbd> and <kbd>→</kbd> step through the list you opened it from (or
+the project's order, if you came by a direct link). Back then returns to the
+list.
 
 Checks:
 
