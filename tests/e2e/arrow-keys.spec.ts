@@ -17,7 +17,10 @@ test("arrow keys walk the filtered column a ticket was opened from", async ({
   const first = await createItem(page, "Webhook first", { start: "Todo" });
   await createItem(page, "Unrelated", { start: "Todo" });
   const second = await createItem(page, "Webhook second", { start: "Todo" });
-  await createItem(page, "Webhook in the backlog");
+  // The dialog remembers the last stage picked, so say Backlog.
+  await createItem(page, "Webhook in the backlog", {
+    start: "Backlog (raw issue)",
+  });
   const third = await createItem(page, "Webhook third", { start: "Todo" });
 
   await page.getByLabel("Search this project").fill("webhook");
