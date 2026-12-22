@@ -10,8 +10,11 @@ import type { Node, Parent, Root, RootContent, Text } from "mdast";
  * `+++ Title` … `+++` works too: it is what Linear's API returns for the
  * sections its editor creates with `>>>`, so imported tickets keep them.
  */
-const OPENER = /^(>>>|\+\+\+)[ \t]+(\S.*?)[ \t]*$/;
+const OPENER = /^(>>>|\+\+\+)[ \t]+(\S.*)$/;
 const CLOSER = /^(>>>|\+\+\+)[ \t]*$/;
+
+/** Sections nested deeper show as plain text: rendering is recursive. */
+const MAX_DEPTH = 20;
 
 type Section = { title: string; from: number; to: number };
 
@@ -53,17 +56,18 @@ function literalLines(tree: Root): Set<number> {
 
 /**
  * Pairs each closing marker with the nearest open one of its kind. Returns
- * the sections, and the lines of openers that are never closed.
+ * the sections, and the lines of markers to show as plain text: openers that
+ * are never closed, and sections nested too deep.
  */
 function findSections(lines: string[], literal: Set<number>) {
   const sections: Section[] = [];
   const open: { marker: string; title: string; from: number }[] = [];
-  const unclosed: number[] = [];
+  const plain: number[] = [];
   for (const [index, line] of lines.entries()) {
     if (literal.has(index + 1)) continue;
     const opener = OPENER.exec(line);
     if (opener?.[1] && opener[2]) {
-      open.push({ marker: opener[1], title: opener[2], from: index });
+      open.push({ marker: opener[1], title: opener[2].trimEnd(), from: index });
       continue;
     }
     const marker = CLOSER.exec(line)?.[1];
@@ -72,10 +76,19 @@ function findSections(lines: string[], literal: Set<number>) {
     const [section, ...inside] = match < 0 ? [] : open.splice(match);
     if (!section) continue;
     sections.push({ title: section.title, from: section.from, to: index });
-    unclosed.push(...inside.map((entry) => entry.from));
+    for (const entry of inside) plain.push(entry.from);
   }
-  unclosed.push(...open.map((entry) => entry.from));
-  return { sections, unclosed };
+  for (const entry of open) plain.push(entry.from);
+
+  const shallow: Section[] = [];
+  const ends: number[] = [];
+  for (const section of sections.sort((a, b) => a.from - b.from)) {
+    while ((ends.at(-1) ?? Infinity) < section.from) ends.pop();
+    ends.push(section.to);
+    if (ends.length > MAX_DEPTH) plain.push(section.from, section.to);
+    else shallow.push(section);
+  }
+  return { sections: shallow, plain };
 }
 
 function textOf(node: RootContent): string | null {
@@ -99,13 +112,13 @@ export function remarkCollapsible(this: { parse(source: string): unknown }) {
     const source = file.toString();
     if (!/^(?:>>>|\+\+\+)[ \t]+\S/m.test(source)) return tree;
     const lines = source.split(/\r?\n/);
-    const { sections, unclosed } = findSections(lines, literalLines(tree));
-    if (sections.length + unclosed.length === 0) return tree;
+    const { sections, plain } = findSections(lines, literalLines(tree));
+    if (sections.length + plain.length === 0) return tree;
 
     let token = "collapsible";
     while (source.includes(token)) token += "x";
     // Otherwise markdown reads ">>> Title" as a quote in a quote in a quote.
-    for (const index of unclosed) lines[index] = `\\${lines[index] ?? ""}`;
+    for (const index of plain) lines[index] = `\\${lines[index] ?? ""}`;
     for (const [id, section] of sections.entries()) {
       lines[section.from] = `\n${token}open${id}\n`;
       lines[section.to] = `\n${token}close${id}\n`;

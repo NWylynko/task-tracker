@@ -88,6 +88,25 @@ describe("collapsible sections", () => {
     expect(html.match(/<details>/g)).toHaveLength(1);
   });
 
+  it("stop folding at 20 levels, so deep nesting can't break the page", () => {
+    const deep = 10_000;
+    const html = render(
+      ...Array.from({ length: deep }, () => ">>> Level"),
+      "Text",
+      ...Array.from({ length: deep }, () => ">>>"),
+    );
+    expect(html.match(/<details>/g)).toHaveLength(20);
+    expect(html.match(/<\/details>/g)).toHaveLength(20);
+    expect(html).toContain("Text");
+  });
+
+  it("read a title with a long run of spaces quickly", () => {
+    const started = performance.now();
+    render(`>>> a${" ".repeat(100_000)}b`, "Text", ">>>");
+    // Backtracking over the spaces took over 5 seconds.
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("leave quotes, headings and stray markers alone", () => {
     expect(render("> quoted")).toBe("<blockquote><p>quoted</p></blockquote>");
     expect(render("## Agent notes", "Text")).toBe(
