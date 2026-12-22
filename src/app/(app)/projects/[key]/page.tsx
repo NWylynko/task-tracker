@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { FilterBar } from "@/components/board/filter-bar";
+import { ReadyToDeploy } from "@/components/board/ready-to-deploy";
 import { StageBoard } from "@/components/board/stage-board";
 import { CreateItemDialog } from "@/components/create-item-dialog";
 import { ProjectLinks } from "@/components/project-links";
@@ -21,6 +22,7 @@ import {
   listLabels,
   listProjects,
   projectBoard,
+  searchItems,
 } from "@/server/domain/queries";
 
 export async function generateMetadata({
@@ -49,33 +51,36 @@ async function Board({
   const { key } = await params;
   const filters = await loadBoardFilters(searchParams);
   const tx = db();
+  const itemFilters = {
+    query: filters.q || undefined,
+    type: filters.type.length ? filters.type : undefined,
+    priority: filters.priority.length ? filters.priority : undefined,
+    labels: filters.label.length ? filters.label : undefined,
+    claimed: filters.claim === null ? undefined : filters.claim === "claimed",
+    owner: filters.for === null ? undefined : filters.for === "owner",
+    hasOpenQuestions: filters.questions || undefined,
+  };
   let board;
   try {
-    const ranked = (await getProject(tx, key)).ordering === "rank";
-    board = await projectBoard(
-      tx,
-      key,
-      {
-        // A ranked project shows no priorities, so it can't filter by them.
-        priority:
-          !ranked && filters.priority.length ? filters.priority : undefined,
-        query: filters.q || undefined,
-        type: filters.type.length ? filters.type : undefined,
-        labels: filters.label.length ? filters.label : undefined,
-        claimed:
-          filters.claim === null ? undefined : filters.claim === "claimed",
-        owner: filters.for === null ? undefined : filters.for === "owner",
-        hasOpenQuestions: filters.questions || undefined,
-      },
-      { liveWithinDays: filters.live === "all" ? null : LIVE_WITHIN_DAYS },
-    );
+    if ((await getProject(tx, key)).ordering === "rank") {
+      // A ranked project shows no priorities, so it can't filter by them.
+      itemFilters.priority = undefined;
+    }
+    board = await projectBoard(tx, key, itemFilters, {
+      liveWithinDays: filters.live === "all" ? null : LIVE_WITHIN_DAYS,
+    });
   } catch (error) {
     if (error instanceof DomainError && error.code === "not_found") notFound();
     throw error;
   }
-  const [labels, projects] = await Promise.all([
+  const [labels, projects, ready] = await Promise.all([
     listLabels(tx),
     listProjects(tx),
+    searchItems(
+      tx,
+      { ...itemFilters, project: board.project.key, readyToDeploy: true },
+      { limit: 100 },
+    ),
   ]);
   const total = board.groups.reduce(
     (sum, group) => sum + group.items.length,
@@ -149,6 +154,7 @@ async function Board({
           No items match these filters.
         </p>
       ) : null}
+      <ReadyToDeploy items={ready.items} total={ready.total} />
       <StageBoard
         showAllHref={`?${showAll.toString()}`}
         order={board.order}

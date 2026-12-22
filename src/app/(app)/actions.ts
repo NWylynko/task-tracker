@@ -32,6 +32,7 @@ import {
   askQuestions,
   withdrawQuestion,
 } from "@/server/domain/questions";
+import { markLive } from "@/server/domain/ready-to-deploy";
 import { addLink, removeLink } from "@/server/domain/links";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { logger } from "@/server/logger";
@@ -91,6 +92,10 @@ export async function moveItemAction(input: unknown) {
 
 export async function rankItemAction(input: unknown) {
   return run((owner) => rankItem(owner, input));
+}
+
+export async function markLiveAction(input: unknown) {
+  return run((owner) => markLive(owner, input));
 }
 
 export async function holdItemAction(input: unknown) {

@@ -40,6 +40,10 @@ Moves can skip stages and go backwards (for example `in_review` →
 `in_progress` when the owner asks for changes). Add a `note` to say why.
 Moving to `live` releases your claim.
 
+Where deploys are manual, a merged ticket waits in `in_review`. List those
+with `search_items` and `readyToDeploy: true`: every work record is `merged`
+or `closed`, and at least one is `merged`.
+
 **The question gate:** an item with an unanswered question can't move from
 `backlog` or `triaged` to `todo` or later. A question asked after Todo
 blocks nothing; it just shows on the ticket.
