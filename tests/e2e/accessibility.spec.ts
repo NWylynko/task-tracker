@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
-import { expect, test, uniqueKey } from "./fixtures";
+import type { Browser, Page } from "@playwright/test";
+import { expect, signInOwner, test as base, uniqueKey } from "./fixtures";
 import {
   callTool,
   openConnect,
@@ -18,9 +18,10 @@ const TAGS = [
   "best-practice",
 ];
 
-async function audit(page: Page, label: string, found: string[]) {
+/** Fails with every violation on the page, and where it is. */
+async function audit(page: Page) {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
-  for (const violation of results.violations) {
+  const found = results.violations.map((violation) => {
     const targets = violation.nodes
       .slice(0, 5)
       .map((node) => {
@@ -34,8 +35,9 @@ async function audit(page: Page, label: string, found: string[]) {
         return `${node.target.join(" ")}${contrast}`;
       })
       .join(" | ");
-    found.push(`${label}: ${violation.id} (${violation.help}) at ${targets}`);
-  }
+    return `${violation.id} (${violation.help}) at ${targets}`;
+  });
+  expect(found).toEqual([]);
 }
 
 /**
@@ -54,19 +56,25 @@ async function settled(page: Page, project: string) {
   }
 }
 
-test("every screen meets WCAG 2.2 AA, in light and dark", async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(120_000);
+type Seeded = {
+  /** The project's key and name. */
+  key: string;
+  name: string;
+  /** A claimed ticket in a PR, with a stack, progress and discussion. */
+  ticket: string;
+  /** A ticket with an open question and a parked sub-item. */
+  questioned: string;
+};
+
+/** A project with tickets in every state, filled in by an agent. */
+async function seedEveryState(browser: Browser, owner: Page): Promise<Seeded> {
   const key = uniqueKey("A");
   const name = `Accessible ${key}`;
   const label = `a11y-${key.toLowerCase()}`;
   // Branches are unique per repo, so a retry needs a repo of its own.
   const repo = `acme/${key.toLowerCase()}`;
 
-  // A project with tickets in every state, filled in by an agent.
-  const agent = await signInAgent(browser, page, `a11y-${key.toLowerCase()}`);
+  const agent = await signInAgent(browser, owner, `a11y-${key.toLowerCase()}`);
   await callTool(agent, "manage_project", {
     action: "create",
     key,
@@ -174,81 +182,111 @@ test("every screen meets WCAG 2.2 AA, in light and dark", async ({
     duplicateOf: ticket,
   });
   await agent.close();
+  return { key, name, ticket, questioned };
+}
 
-  const found: string[] = [];
-  for (const scheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+/**
+ * The seeded project is only read by the tests, so they share it: each test
+ * is one screen in one colour scheme, and seeding has a time budget of its
+ * own.
+ */
+const test = base.extend<object, { seeded: Seeded }>({
+  seeded: [
+    async ({ browser }, use) => {
+      const context = await browser.newContext();
+      await signInOwner(context);
+      const seeded = await seedEveryState(browser, await context.newPage());
+      await context.close();
+      await use(seeded);
+    },
+    { scope: "worker", timeout: 60_000 },
+  ],
+});
 
-    await page.goto("/");
-    await settled(page, name);
-    await audit(page, `${scheme} home`, found);
+type Open = (page: Page, seeded: Seeded) => Promise<void>;
 
-    await page.goto(`/projects/${key}`);
-    await settled(page, name);
-    await audit(page, `${scheme} board`, found);
+async function visit(page: Page, path: string, project: string) {
+  await page.goto(path);
+  await settled(page, project);
+}
 
-    await page.goto(`/${ticket}`);
-    await settled(page, name);
-    await audit(page, `${scheme} item`, found);
+const openBoard: Open = (page, { key, name }) =>
+  visit(page, `/projects/${key}`, name);
+const openItem: Open = (page, { ticket, name }) =>
+  visit(page, `/${ticket}`, name);
 
-    await page.goto(`/${questioned}`);
-    await settled(page, name);
-    await audit(page, `${scheme} item with a question`, found);
-
-    await page.goto("/parked");
-    await settled(page, name);
-    await audit(page, `${scheme} parked`, found);
-
-    await page.goto("/canceled");
-    await settled(page, name);
-    await audit(page, `${scheme} canceled`, found);
-
-    await page.goto("/settings");
-    await settled(page, name);
-    await audit(page, `${scheme} settings`, found);
-
+/** Every screen of the app, and how to get it ready to audit. */
+const SCREENS: Record<string, Open> = {
+  home: (page, { name }) => visit(page, "/", name),
+  board: openBoard,
+  item: openItem,
+  "item with a question": (page, { questioned, name }) =>
+    visit(page, `/${questioned}`, name),
+  parked: (page, { name }) => visit(page, "/parked", name),
+  canceled: (page, { name }) => visit(page, "/canceled", name),
+  settings: (page, { name }) => visit(page, "/settings", name),
+  "not found": async (page, { key }) => {
     await page.goto(`/${key}-999`);
     await expect(
       page.getByRole("heading", { level: 1, name: "Not found" }),
     ).toBeVisible();
-    await audit(page, `${scheme} not found`, found);
-
-    await page.goto(`/projects/${key}`);
-    await settled(page, name);
+  },
+  "new item dialog": async (page, seeded) => {
+    await openBoard(page, seeded);
     await page.getByRole("button", { name: "New item" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await audit(page, `${scheme} new item dialog`, found);
-    await page.keyboard.press("Escape");
-
+  },
+  "command palette": async (page, seeded) => {
+    await openBoard(page, seeded);
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.type("webhook");
     // Other tests' tickets can match too; wait for this one by its key.
     await expect(
-      page.getByRole("option", { name: new RegExp(`${ticket}\\b`) }),
+      page.getByRole("option", { name: new RegExp(`${seeded.ticket}\\b`) }),
     ).toBeVisible();
-    await audit(page, `${scheme} command palette`, found);
-    await page.keyboard.press("Escape");
+  },
+};
+
+test.describe("WCAG 2.2 AA", () => {
+  // One worker, in order: seeding once instead of once per worker is faster,
+  // and stays under the server's limit on agent registrations.
+  test.describe.configure({ mode: "default" });
+
+  for (const scheme of ["light", "dark"] as const) {
+    for (const [name, open] of Object.entries(SCREENS)) {
+      test(`${name}, ${scheme}`, async ({ page, seeded }) => {
+        await page.emulateMedia({
+          colorScheme: scheme,
+          reducedMotion: "reduce",
+        });
+        await open(page, seeded);
+        await audit(page);
+      });
+    }
+
+    // The page an agent's browser shows, without Access.
+    test(`connect, ${scheme}`, async ({ browser }) => {
+      const context = await browser.newContext({ colorScheme: scheme });
+      const page = await context.newPage();
+      await openConnect(page, (await registerAgent("A11y")).authorizeUrl);
+      await audit(page);
+      await context.close();
+    });
   }
 
-  // A phone.
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.setViewportSize({ width: 412, height: 915 });
-  await page.goto(`/projects/${key}`);
-  await settled(page, name);
-  await audit(page, "phone board", found);
-  await page.goto(`/${ticket}`);
-  await settled(page, name);
-  await audit(page, "phone item", found);
-
-  // The page an agent's browser shows, without Access.
-  const agentContext = await browser.newContext();
-  const agentPage = await agentContext.newPage();
-  await openConnect(agentPage, (await registerAgent("A11y")).authorizeUrl);
-  await audit(agentPage, "connect", found);
-  await agentPage.emulateMedia({ colorScheme: "dark" });
-  await audit(agentPage, "dark connect", found);
-  await agentContext.close();
-
-  expect(found).toEqual([]);
+  for (const [name, open] of [
+    ["board", openBoard],
+    ["item", openItem],
+  ] as const) {
+    test(`${name} on a phone`, async ({ page, seeded }) => {
+      await page.emulateMedia({
+        colorScheme: "light",
+        reducedMotion: "reduce",
+      });
+      await page.setViewportSize({ width: 412, height: 915 });
+      await open(page, seeded);
+      await audit(page);
+    });
+  }
 });
