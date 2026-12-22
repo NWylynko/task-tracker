@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -15,10 +15,20 @@ import { BASE_URL } from "./settings";
 export const MCP_URL = `${BASE_URL}/mcp`;
 export const CALLBACK = "http://localhost:47011/callback";
 
+/**
+ * Each agent registers from an address of its own, as separate agents do.
+ * From one address the suite would pass the limit on registrations a minute.
+ */
+const freshIp = () =>
+  `10.${[256, 256, 256].map((n) => randomInt(n)).join(".")}`;
+
 export async function registerAgent(name = "E2E Agent") {
   const response = await fetch(`${BASE_URL}/api/auth/oauth2/register`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      "cf-connecting-ip": freshIp(),
+    },
     body: JSON.stringify({
       client_name: name,
       redirect_uris: [CALLBACK],
