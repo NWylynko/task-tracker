@@ -1,4 +1,5 @@
 import "server-only";
+import { and, eq, gte, not, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import {
@@ -7,60 +8,52 @@ import {
 } from "@/lib/attachment-types";
 import { UPLOAD_CHUNK_BYTES, formatBytes } from "@/lib/uploads";
 import { db } from "@/server/db/client";
+import { uploadSessions } from "@/server/db/schema";
 import type { Actor } from "@/server/domain/actor";
 import {
   attachmentLimits,
   checkAttachmentTarget,
+  checkContents,
   createAttachment,
+  requireStore,
   type AttachmentView,
 } from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
 import { itemKeySchema } from "@/server/domain/inputs";
 import { parseInput } from "@/server/domain/mutation";
-import { objectStore } from "@/server/storage/object-store";
+import { logger } from "@/server/logger";
+import { piecesOf, streamOf, toStream } from "@/server/storage/streams";
+import { SNIFF_BYTES } from "@/server/storage/sniff";
+import { objectStore, type ObjectStore } from "@/server/storage/object-store";
 
 /**
- * Uploads from the web app arrive in chunks of at most UPLOAD_CHUNK_BYTES,
- * one request each, and are fed into a single stream that createAttachment
- * sends on to S3 as it goes.
+ * Uploads arrive in chunks of at most UPLOAD_CHUNK_BYTES, one request each,
+ * from the web app and from agents (PUT /mcp).
  *
  * Why not one request per file: while proxy.ts runs (it matches every
  * path), Next.js copies the whole request body into memory before the route
  * sees it, and cuts it off silently past `proxyClientMaxBodySize` (10 MB by
- * default). Cloudflare also refuses bodies over 100 MB on most plans. Small
- * chunks keep memory bounded (one chunk plus the S3 part buffers per
- * upload) without touching the proxy.
+ * default). Cloudflare also refuses bodies over 100 MB on most plans.
  *
- * Sessions live in this process's memory: the app runs as one replica, and
- * an interrupted upload simply has to be started again.
+ * Any copy of the app may get any chunk (TT-42), so nothing about an upload
+ * is kept in memory: its state is a row in `upload_sessions`, and the chunks
+ * wait in storage under `uploads/<id>/<n>` until the last one comes. The copy
+ * that gets that one feeds them all to createAttachment as a single stream.
+ * However an upload ends, its chunks and its row are removed: right away, or
+ * by the next sweep of any copy when the one handling it went away.
  */
 
 /** An upload with no chunk for this long is abandoned. */
 const IDLE_MS = 60_000;
+/** While a chunk is being handled, its upload is kept alive this often. */
+const HEARTBEAT_MS = 15_000;
 /** At most this many uploads in flight at once (bounds memory). */
 const MAX_SESSIONS = 6;
 
 type Uploaded = AttachmentView & { key: string | null };
+type Session = typeof uploadSessions.$inferSelect;
 
-type Session = {
-  id: string;
-  size: number;
-  received: number;
-  busy: boolean;
-  writer: WritableStreamDefaultWriter<Uint8Array>;
-  /** Settles when createAttachment finishes (or fails). */
-  result: Promise<Uploaded>;
-  timer: ReturnType<typeof setTimeout> | undefined;
-};
-
-const globalForUploads = globalThis as unknown as {
-  __trackerUploads?: Map<string, Session>;
-};
-
-function sessions(): Map<string, Session> {
-  globalForUploads.__trackerUploads ??= new Map();
-  return globalForUploads.__trackerUploads;
-}
+const alive = sql`${uploadSessions.touchedAt} > now() - make_interval(secs => ${IDLE_MS / 1000})`;
 
 function expired(): DomainError {
   return new DomainError(
@@ -70,18 +63,53 @@ function expired(): DomainError {
   );
 }
 
-function end(session: Session, reason: unknown) {
-  clearTimeout(session.timer);
-  sessions().delete(session.id);
-  session.writer.abort(reason).catch(() => undefined);
+const chunkKey = (id: string, index: number) =>
+  `uploads/${id}/${String(index)}`;
+
+/**
+ * Ends an upload, whichever copy is handling it: marks it dead, so that no
+ * chunk is accepted any more, then removes its chunks and its row. If that
+ * fails halfway, a sweep tries again.
+ */
+async function discard(id: string): Promise<void> {
+  const [session] = await db()
+    .update(uploadSessions)
+    .set({ touchedAt: new Date(0) })
+    .where(eq(uploadSessions.id, id))
+    .returning({ parts: uploadSessions.parts });
+  if (!session) return;
+  const store = objectStore();
+  if (!store) return;
+  try {
+    // One more than recorded: a copy may have stopped between the two.
+    for (let index = 0; index <= session.parts; index++)
+      await store.delete(chunkKey(id, index));
+    await db().delete(uploadSessions).where(eq(uploadSessions.id, id));
+  } catch (error) {
+    logger.warn({ err: error, upload: id }, "could not remove an upload");
+  }
 }
 
-function keepAlive(session: Session) {
-  clearTimeout(session.timer);
-  session.timer = setTimeout(() => {
-    end(session, expired());
-  }, IDLE_MS);
-  session.timer.unref();
+/** Removes uploads that went idle, or whose copy of the app went away. */
+export async function sweepUploads(): Promise<void> {
+  const dead = await db()
+    .select({ id: uploadSessions.id })
+    .from(uploadSessions)
+    .where(not(alive));
+  for (const { id } of dead) await discard(id);
+}
+
+let sweep: ReturnType<typeof setTimeout> | undefined;
+
+/** Sweeps once this copy's latest upload could have gone idle. */
+function sweepLater() {
+  clearTimeout(sweep);
+  sweep = setTimeout(() => {
+    sweepUploads().catch((error: unknown) => {
+      logger.warn({ err: error }, "could not sweep idle uploads");
+    });
+  }, IDLE_MS + 1_000);
+  sweep.unref();
 }
 
 export const startUploadInput = z.object({
@@ -129,52 +157,127 @@ export async function startUpload(
     );
   }
   await checkAttachmentTarget(db(), actor, input);
-  if (sessions().size >= MAX_SESSIONS) {
+  await sweepUploads();
+  if ((await openUploads()) >= MAX_SESSIONS) {
     throw new DomainError("conflict", "Too many uploads are running.", {
       hint: "Wait for one to finish, then try again.",
     });
   }
-
-  const pipe = new TransformStream<Uint8Array, Uint8Array>();
-  const result = createAttachment(actor, {
-    ...(input.key ? { key: input.key } : {}),
-    filename: input.filename,
-    contentType,
-    size: input.size,
-    ...(input.commentId ? { commentId: input.commentId } : {}),
-    body: pipe.readable,
-  });
-  // Observed through putChunk; never an unhandled rejection.
-  result.catch(() => undefined);
-
-  const session: Session = {
-    id: uuidv7(),
-    size: input.size,
-    received: 0,
-    busy: false,
-    writer: pipe.writable.getWriter(),
-    result,
-    timer: undefined,
-  };
-  sessions().set(session.id, session);
-  keepAlive(session);
-  return { uploadId: session.id, chunkSize: UPLOAD_CHUNK_BYTES };
-}
-
-/** The error createAttachment failed with, or `fallback` if it didn't. */
-async function failure(session: Session, fallback: unknown): Promise<unknown> {
-  const settled = await Promise.race([
-    session.result.then(
-      () => undefined,
-      (error: unknown) => error,
-    ),
-    new Promise<undefined>((resolve) => setTimeout(resolve, 5_000)),
-  ]);
-  return settled ?? fallback;
+  const id = uuidv7();
+  await db()
+    .insert(uploadSessions)
+    .values({
+      id,
+      actor,
+      itemKey: input.key ?? null,
+      commentId: input.commentId ?? null,
+      filename: input.filename,
+      contentType,
+      size: input.size,
+    });
+  sweepLater();
+  return { uploadId: id, chunkSize: UPLOAD_CHUNK_BYTES };
 }
 
 export type ChunkResult =
   { done: false; received: number } | { done: true; attachment: Uploaded };
+
+/** Takes the upload for one chunk, or says why it can't be taken. */
+async function claim(
+  id: string,
+  offset: number,
+  length: number,
+): Promise<Session> {
+  if (!z.uuid().safeParse(id).success) throw expired();
+  const fits =
+    Number.isSafeInteger(offset) &&
+    Number.isSafeInteger(length) &&
+    offset >= 0 &&
+    length >= 1 &&
+    length <= UPLOAD_CHUNK_BYTES;
+  if (fits) {
+    const [session] = await db()
+      .update(uploadSessions)
+      .set({ busy: true, touchedAt: sql`now()` })
+      .where(
+        and(
+          eq(uploadSessions.id, id),
+          eq(uploadSessions.busy, false),
+          eq(uploadSessions.received, offset),
+          gte(uploadSessions.size, offset + length),
+          alive,
+        ),
+      )
+      .returning();
+    if (session) return session;
+  }
+  const [session] = await db()
+    .select({ busy: uploadSessions.busy })
+    .from(uploadSessions)
+    .where(and(eq(uploadSessions.id, id), alive));
+  if (!session) throw expired();
+  if (session.busy) {
+    throw new DomainError("conflict", "A chunk of this upload is in flight.", {
+      hint: "Send chunks one at a time.",
+    });
+  }
+  await discard(id);
+  throw new DomainError(
+    "invalid",
+    "The upload's chunks arrived out of order.",
+    { hint: "Attach the file again." },
+  );
+}
+
+/** Keeps an upload from going idle; false when it has been ended. */
+async function touch(id: string): Promise<boolean> {
+  const rows = await db()
+    .update(uploadSessions)
+    .set({ touchedAt: sql`now()` })
+    .where(and(eq(uploadSessions.id, id), alive))
+    .returning({ id: uploadSessions.id });
+  return rows.length === 1;
+}
+
+/** The whole chunk; refused when it isn't as long as the client said. */
+async function readChunk(
+  body: ReadableStream<Uint8Array> | null,
+  length: number,
+): Promise<Uint8Array> {
+  const bytes = new Uint8Array(length);
+  let got = 0;
+  try {
+    if (body) {
+      for await (const piece of piecesOf(body)) {
+        if (got + piece.length > length) throw new Error("too long");
+        bytes.set(piece, got);
+        got += piece.length;
+      }
+    }
+    if (got !== length) throw new Error("too short");
+  } catch {
+    throw new DomainError("invalid", "The upload was interrupted.", {
+      hint: "Attach the file again.",
+    });
+  }
+  return bytes;
+}
+
+/** The stored chunks, then the last one. Stops when the upload is ended. */
+async function* wholeFile(
+  store: ObjectStore,
+  session: Session,
+  last: Uint8Array,
+): AsyncGenerator<Uint8Array> {
+  for (let index = 0; index < session.parts; index++) {
+    if (!(await touch(session.id))) throw expired();
+    const part = await store.get(chunkKey(session.id, index));
+    if (!part) throw new Error(`upload chunk ${String(index)} is missing`);
+    yield* piecesOf(part);
+  }
+  if (!(await touch(session.id))) throw expired();
+  yield last;
+}
 
 /**
  * Appends one chunk at `offset`. `length` is the chunk's size as the client
@@ -188,94 +291,70 @@ export async function putChunk(
   length: number,
   body: ReadableStream<Uint8Array> | null,
 ): Promise<ChunkResult> {
-  const session = sessions().get(uploadId);
-  if (!session) {
+  let session: Session;
+  try {
+    session = await claim(uploadId, offset, length);
+  } catch (error) {
     await body?.cancel().catch(() => undefined);
-    throw expired();
-  }
-  if (session.busy) {
-    await body?.cancel().catch(() => undefined);
-    throw new DomainError("conflict", "A chunk of this upload is in flight.", {
-      hint: "Send chunks one at a time.",
-    });
-  }
-  if (
-    !Number.isSafeInteger(offset) ||
-    !Number.isSafeInteger(length) ||
-    offset !== session.received ||
-    length < 1 ||
-    length > UPLOAD_CHUNK_BYTES ||
-    offset + length > session.size
-  ) {
-    await body?.cancel().catch(() => undefined);
-    const error = new DomainError(
-      "invalid",
-      "The upload's chunks arrived out of order.",
-      { hint: "Attach the file again." },
-    );
-    end(session, error);
     throw error;
   }
-
-  session.busy = true;
-  keepAlive(session);
-  // Resolves only if createAttachment finishes before the last byte, which
-  // means it failed; it rejects with that failure.
-  const early = session.result.then(() => {
-    throw new Error("the upload finished before its last chunk");
-  });
-  early.catch(() => undefined);
-
-  let got = 0;
+  const heartbeat = setInterval(() => {
+    touch(session.id).catch(() => undefined);
+  }, HEARTBEAT_MS);
   try {
-    if (body) {
-      const reader = body.getReader();
-      try {
-        for (;;) {
-          const next = await reader.read();
-          if (next.done) break;
-          got += next.value.length;
-          if (got > length) throw new Error("chunk longer than declared");
-          await Promise.race([session.writer.write(next.value), early]);
-          keepAlive(session);
-        }
-      } finally {
-        reader.releaseLock();
+    const store = requireStore();
+    const bytes = await readChunk(body, length);
+    // Refused now rather than after the last chunk, when there's enough of it.
+    if (offset === 0 && bytes.length >= SNIFF_BYTES)
+      checkContents(bytes.subarray(0, SNIFF_BYTES), session.contentType);
+
+    const received = offset + length;
+    if (received < session.size) {
+      const key = chunkKey(session.id, session.parts);
+      await store.put(key, toStream(bytes), "application/octet-stream");
+      const [saved] = await db()
+        .update(uploadSessions)
+        .set({
+          busy: false,
+          received,
+          parts: session.parts + 1,
+          touchedAt: sql`now()`,
+        })
+        .where(and(eq(uploadSessions.id, session.id), alive))
+        .returning({ id: uploadSessions.id });
+      if (!saved) {
+        // Canceled meanwhile, perhaps before this chunk was stored.
+        await store.delete(key);
+        throw expired();
       }
+      sweepLater();
+      return { done: false, received };
     }
-    if (got !== length) throw new Error("chunk shorter than declared");
-  } catch (error) {
-    // Ending the stream lets createAttachment settle; if it had already
-    // refused the file (wrong type, too large), that refusal is the answer.
-    end(session, error);
-    const reason = await failure(session, error);
-    await body?.cancel().catch(() => undefined);
-    if (reason instanceof DomainError) throw reason;
-    throw new DomainError("invalid", "The upload was interrupted.", {
-      hint: "Attach the file again.",
+
+    const attachment = await createAttachment(session.actor, {
+      ...(session.itemKey ? { key: session.itemKey } : {}),
+      filename: session.filename,
+      contentType: session.contentType,
+      size: session.size,
+      ...(session.commentId ? { commentId: session.commentId } : {}),
+      body: streamOf(wholeFile(store, session, bytes)),
     });
+    await discard(session.id);
+    return { done: true, attachment };
+  } catch (error) {
+    await discard(session.id);
+    throw error;
   } finally {
-    session.busy = false;
+    clearInterval(heartbeat);
   }
-
-  session.received += got;
-  if (session.received < session.size) {
-    return { done: false, received: session.received };
-  }
-
-  clearTimeout(session.timer);
-  sessions().delete(session.id);
-  await session.writer.close().catch(() => undefined);
-  return { done: true, attachment: await session.result };
 }
 
 /** Abandons an upload (the user canceled, or the client gave up). */
-export function cancelUpload(uploadId: string): void {
-  const session = sessions().get(uploadId);
-  if (session) end(session, expired());
+export async function cancelUpload(uploadId: string): Promise<void> {
+  if (z.uuid().safeParse(uploadId).success) await discard(uploadId);
 }
 
-/** For tests: how many uploads are open. */
-export function openUploads(): number {
-  return sessions().size;
+/** How many uploads are open. */
+export async function openUploads(): Promise<number> {
+  return db().$count(uploadSessions, alive);
 }

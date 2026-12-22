@@ -187,7 +187,7 @@ describe("uploads made before their item exists", () => {
       putChunk(uploadId, 0, html.length, new Blob([html]).stream()),
       "invalid",
     );
-    expect(openUploads()).toBe(0);
+    expect(await openUploads()).toBe(0);
   });
 
   it("are removed a day after being abandoned, by the next upload", async () => {
