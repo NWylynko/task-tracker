@@ -1,6 +1,7 @@
 import {
   ActivityIcon,
   HandIcon,
+  InboxIcon,
   PauseCircleIcon,
   PlusIcon,
   SettingsIcon,
@@ -28,10 +29,25 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getOwner } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import {
+  inboxCount,
   inProgressCount,
   listProjects,
   manualCount,
 } from "@/server/domain/queries";
+
+async function InboxLink() {
+  await getOwner();
+  const total = await inboxCount(db());
+  return (
+    <NavLink
+      href="/inbox"
+      icon={<InboxIcon />}
+      badge={total > 0 ? total : null}
+    >
+      Inbox
+    </NavLink>
+  );
+}
 
 async function InProgressLink() {
   await getOwner();
@@ -111,6 +127,15 @@ export function AppSidebar() {
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
+                <Suspense
+                  fallback={
+                    <NavLink href="/inbox" icon={<InboxIcon />}>
+                      Inbox
+                    </NavLink>
+                  }
+                >
+                  <InboxLink />
+                </Suspense>
                 <Suspense
                   fallback={
                     <NavLink href="/in-progress" icon={<ActivityIcon />}>

@@ -241,7 +241,7 @@ async function closeSessions() {
   const rows = await db()
     .select({ sessionId: attachmentUploads.sessionId })
     .from(attachmentUploads);
-  for (const row of rows) cancelUpload(row.sessionId);
+  for (const row of rows) await cancelUpload(row.sessionId);
 }
 
 let itemKey = "";
@@ -562,11 +562,11 @@ describe("create_upload and chunked PUT /mcp", () => {
       contentType: "image/png",
       size: png.length,
     });
-    const open = openUploads();
+    const open = await openUploads();
     await revokeConnection(carol.connectionId);
     const result = await putChunkOf(upload, png, 0);
     expect(result.status).toBe(404);
-    expect(openUploads()).toBe(open - 1);
+    expect(await openUploads()).toBe(open - 1);
   });
 
   it("ends the upload on out-of-order or damaged chunks", async () => {
@@ -731,7 +731,7 @@ describe("create_upload and chunked PUT /mcp", () => {
 
   it("says when too many uploads are running", async () => {
     const opened: Upload[] = [];
-    while (openUploads() < 6) {
+    while ((await openUploads()) < 6) {
       opened.push(
         await createUpload(alice, {
           filename: "wait.mp4",

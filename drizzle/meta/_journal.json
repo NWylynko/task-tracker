@@ -78,6 +78,13 @@
       "when": 1797968283370,
       "tag": "0010_project_ranking",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797970069557,
+      "tag": "0011_upload_sessions",
+      "breakpoints": true
     }
   ]
 }

@@ -13,32 +13,42 @@ const otherProject = {
   itemKey: "WEB-1",
   change: "moved",
 } as const;
+const elsewhere = { ...otherProject, change: "progress" } as const;
 const project = { type: "project", projectKey: "APP" } as const;
 
 describe("affectsPage", () => {
   it("refreshes a board for its own project only", () => {
     expect(affectsPage(moved, "/projects/APP")).toBe(true);
     expect(affectsPage(project, "/projects/APP")).toBe(true);
-    expect(affectsPage(otherProject, "/projects/APP")).toBe(false);
+    expect(affectsPage(elsewhere, "/projects/APP")).toBe(false);
   });
 
   it("refreshes an item page for changes in its project", () => {
     expect(affectsPage(moved, "/APP-4")).toBe(true);
     expect(affectsPage(moved, "/APP-9")).toBe(true);
-    expect(affectsPage(otherProject, "/APP-4")).toBe(false);
+    expect(affectsPage(elsewhere, "/APP-4")).toBe(false);
   });
 
   it("refreshes overviews on project-level changes", () => {
     for (const path of ["/", "/parked", "/canceled"]) {
       expect(affectsPage(project, path)).toBe(true);
-      expect(affectsPage(moved, path)).toBe(false);
+      expect(affectsPage(elsewhere, path)).toBe(false);
     }
   });
 
   it("refreshes the cross-project lists on any change", () => {
-    for (const path of ["/manual", "/in-progress"]) {
-      expect(affectsPage(moved, path)).toBe(true);
+    for (const path of ["/inbox", "/manual", "/in-progress"]) {
+      expect(affectsPage(elsewhere, path)).toBe(true);
       expect(affectsPage(project, path)).toBe(true);
+    }
+  });
+
+  it("refreshes every page when the Inbox count may have changed", () => {
+    for (const path of ["/", "/projects/APP", "/APP-4", "/settings"]) {
+      expect(affectsPage(otherProject, path)).toBe(true);
+      expect(affectsPage({ ...otherProject, change: "questions" }, path)).toBe(
+        true,
+      );
     }
   });
 

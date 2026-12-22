@@ -138,7 +138,7 @@ export async function createUpload(
         expiresAt,
       });
   } catch (error) {
-    cancelUpload(session.uploadId);
+    await cancelUpload(session.uploadId);
     throw error;
   }
   return {
@@ -215,7 +215,7 @@ export async function endUpload(upload: {
   id: string;
   sessionId: string;
 }): Promise<boolean> {
-  cancelUpload(upload.sessionId);
+  await cancelUpload(upload.sessionId);
   const rows = await db()
     .update(attachmentUploads)
     .set({ usedAt: sql`now()` })

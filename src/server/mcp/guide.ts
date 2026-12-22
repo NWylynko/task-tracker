@@ -10,7 +10,7 @@ import path from "node:path";
  */
 
 export const SKILL_NAME = "task-tracker";
-export const SKILL_VERSION = "1.10.0";
+export const SKILL_VERSION = "1.11.0";
 
 let cached: string | undefined;
 
