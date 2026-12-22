@@ -40,6 +40,34 @@ export async function signInOwner(context: BrowserContext) {
 }
 
 /**
+ * Loading a page also waits until all of it is in place. React streams the
+ * slower parts into hidden `S:` elements and swaps them in on a timer, up to
+ * about two seconds later. If it has rendered such a part itself by then,
+ * which happens at phone width, both copies exist for that long and a locator
+ * finds two of everything.
+ */
+function settleStreamedParts(page: Page) {
+  const settled = () =>
+    expect(
+      page.locator('[hidden][id^="S:"]'),
+      "streamed parts still hidden",
+    ).toHaveCount(0);
+  const goto = page.goto.bind(page);
+  page.goto = async (url, options) => {
+    const response = await goto(url, options);
+    await settled();
+    return response;
+  };
+  const reload = page.reload.bind(page);
+  page.reload = async (options) => {
+    const response = await reload(options);
+    await settled();
+    return response;
+  };
+  return page;
+}
+
+/**
  * Every page starts signed in, as Cloudflare Access would leave it, and any
  * Content Security Policy violation fails the test.
  */
@@ -52,6 +80,8 @@ export const test = base.extend({
       }
     });
     await signInOwner(context);
+    const newPage = context.newPage.bind(context);
+    context.newPage = async () => settleStreamedParts(await newPage());
     await use(context);
     expect(violations, "Content Security Policy violations").toEqual([]);
   },
