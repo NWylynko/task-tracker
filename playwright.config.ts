@@ -22,7 +22,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  ...(process.env.CI ? { workers: 2 } : {}),
+  // Half the cores locally: the app, Postgres and S3 need the rest (TT-30).
+  workers: process.env.CI ? 2 : "50%",
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   timeout: process.env.CI ? 60_000 : 30_000,
   expect: { timeout: 10_000 },

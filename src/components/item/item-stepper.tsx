@@ -2,29 +2,23 @@
 
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import {
   parseTrails,
   readTrails,
+  rememberProjectOrder,
   trailNeighbours,
   type Neighbours,
 } from "@/lib/item-trail";
 
-/** Where left and right already mean something: moving a caret, seeking. */
-const USES_ARROWS =
-  "input, textarea, select, video, audio, pre, [contenteditable]";
-const OPEN_LAYER =
-  "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]";
-
 const subscribe = () => () => undefined;
 
 /**
- * Previous and next ticket, by button or the left and right arrow keys
- * (TT-26): in the list this one was opened from, else in the project's order
- * (`fallback`). Steps replace the history entry, so Back returns to the list
- * however many tickets were stepped through.
+ * Buttons for the previous and next ticket (TT-26), as the left and right
+ * arrow keys do: in the list this one was opened from, else in the project's
+ * order (`fallback`). Steps replace the history entry, so Back returns to the
+ * list however many tickets were stepped through.
  */
 export function ItemStepper({
   itemKey,
@@ -33,50 +27,14 @@ export function ItemStepper({
   itemKey: string;
   fallback: Neighbours;
 }) {
-  const router = useRouter();
   const stored = useSyncExternalStore(subscribe, readTrails, () => "");
   const { previous, next } =
     trailNeighbours(parseTrails(stored), itemKey) ?? fallback;
 
-  // Where the last key press went, so quick presses keep walking the list
-  // while the page is still loading.
-  const position = useRef(itemKey);
+  // For the arrow keys (ItemArrowKeys), when no list holds this ticket.
   useEffect(() => {
-    position.current = itemKey;
-  }, [itemKey]);
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      if (
-        event.defaultPrevented ||
-        event.repeat ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.shiftKey ||
-        (event.target instanceof Element &&
-          event.target.closest(USES_ARROWS) !== null) ||
-        document.querySelector(OPEN_LAYER) !== null
-      ) {
-        return;
-      }
-      const from = position.current;
-      const neighbours =
-        trailNeighbours(parseTrails(readTrails()), from) ??
-        (from === itemKey ? fallback : null);
-      const to =
-        event.key === "ArrowLeft" ? neighbours?.previous : neighbours?.next;
-      if (!to) return;
-      event.preventDefault();
-      position.current = to;
-      router.replace(`/${to}`);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [router, itemKey, fallback]);
+    rememberProjectOrder(itemKey, fallback);
+  }, [itemKey, fallback]);
 
   return (
     <nav aria-label="Previous and next ticket" className="flex">

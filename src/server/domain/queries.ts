@@ -1217,6 +1217,7 @@ export async function findWork(
   options: { project?: string; limit?: number } = {},
 ): Promise<ItemSummary[]> {
   const blocker = alias(items, "blocker");
+  const child = alias(items, "child");
   const rows = await tx
     .select(baseItemColumns)
     .from(items)
@@ -1252,6 +1253,18 @@ export async function findWork(
                 eq(itemRelations.toItemId, items.id),
                 eq(itemRelations.kind, "blocks"),
                 not(blockerDone(tx, blocker)),
+              ),
+            ),
+        ),
+        // An umbrella's work is in its sub-items (see umbrella.ts).
+        notExists(
+          tx
+            .select({ one: sql`1` })
+            .from(child)
+            .where(
+              and(
+                eq(child.parentId, items.id),
+                or(isNull(child.holdKind), ne(child.holdKind, "canceled")),
               ),
             ),
         ),

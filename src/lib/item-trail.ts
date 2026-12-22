@@ -58,3 +58,19 @@ export function trailNeighbours(
     next: trail[index + 1] ?? null,
   };
 }
+
+/** Neighbours in the project's order, for the tickets seen since loading. */
+const projectOrder = new Map<string, Neighbours>();
+
+export function rememberProjectOrder(key: string, neighbours: Neighbours) {
+  projectOrder.set(key, neighbours);
+}
+
+/** The list the ticket was opened from, else the project's order if known. */
+export function neighboursOf(key: string): Neighbours | null {
+  return (
+    trailNeighbours(parseTrails(readTrails()), key) ??
+    projectOrder.get(key) ??
+    null
+  );
+}

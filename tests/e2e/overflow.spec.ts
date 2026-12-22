@@ -62,7 +62,10 @@ for (const width of [1280, 390]) {
     });
 
     await page.goto(`/projects/${key}`);
-    const row = page.locator(`li[data-key="${itemKey}"]`);
+    // Within main: while the page streams in, React can briefly keep a hidden
+    // second copy of the board outside it.
+    const main = page.getByRole("main");
+    const row = main.locator(`li[data-key="${itemKey}"]`);
     await expect(row).toBeVisible();
     await expectNoSideways(page, "project view");
 
@@ -86,7 +89,7 @@ for (const width of [1280, 390]) {
 
     // An in-progress row nobody has claimed carries an "unclaimed" badge,
     // which must fit alongside its chips and menu too.
-    const unclaimed = page.locator(`li[data-key="${key}-2"]`);
+    const unclaimed = main.locator(`li[data-key="${key}-2"]`);
     await expect(
       unclaimed.getByText("unclaimed", { exact: true }),
     ).toBeVisible();
