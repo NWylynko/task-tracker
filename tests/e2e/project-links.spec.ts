@@ -65,11 +65,12 @@ test("a project's card and header link to its repos and website", async ({
     await expect(links.getByRole("link", { name: label })).toBeFocused();
   }
 
-  // The rest of the card still opens the project.
+  // The rest of the card still opens the project. Click the stage counts, not
+  // the centre: a taller neighbour stretches the card, which can put a link there.
   await main
     .locator('[data-slot="card"]')
     .filter({ has: page.getByRole("link", { name: `${name} ${key}` }) })
-    .click();
+    .click({ position: { x: 200, y: 60 } });
   await expect(page).toHaveURL(new RegExp(`/projects/${key}$`));
 
   // Clearing the website removes its link.
