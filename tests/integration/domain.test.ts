@@ -611,6 +611,73 @@ describe("triage", () => {
 });
 
 describe("work records and stacks", () => {
+  it("takes a repo's name in any case, but not a branch's (TT-41)", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "todo" });
+    await claimItem(agent("w"), { key: ticket, start: true });
+    const first = await recordWork(agent("w"), {
+      key: ticket,
+      repo: "octo/case",
+      branch: "feat-a",
+      pr: { number: 21 },
+    });
+    const merged = await recordWork(agent("manager"), {
+      key: ticket,
+      repo: "Octo/CASE",
+      branch: "feat-a",
+      state: "merged",
+    });
+    expect(merged).toMatchObject({
+      created: false,
+      ref: "octo/case#21",
+      record: { id: first.record.id, state: "merged" },
+    });
+
+    const stacked = await recordWork(agent("w"), {
+      key: ticket,
+      repo: "OCTO/case",
+      branch: "Feat-A",
+      stackedOn: "Octo/Case#21",
+    });
+    expect(stacked).toMatchObject({
+      created: true,
+      record: { stackedOnId: first.record.id },
+    });
+    await recordWork(agent("w"), {
+      key: ticket,
+      repo: "octo/case",
+      branch: "feat-c",
+      stackedOn: "OCTO/CASE:feat-a",
+    });
+    await expectRefusal(
+      recordWork(agent("w"), {
+        key: ticket,
+        repo: "OCTO/CASE",
+        branch: "feat-d",
+        pr: { number: 21 },
+      }),
+      "conflict",
+      /already recorded for branch feat-a/,
+    );
+    const stack = await getStack(database.db, {
+      repo: "OCTO/CASE",
+      ref: "#21",
+    });
+    expect(stack.nodes.map((node) => [node.branch, node.depth])).toEqual([
+      ["feat-a", 0],
+      ["Feat-A", 1],
+      ["feat-c", 1],
+    ]);
+
+    await postProgress(agent("w"), {
+      key: ticket,
+      repo: "Octo/Case",
+      branch: "feat-a",
+      body: "Merged.",
+    });
+    expect((await detail(ticket)).latestProgress?.workRef).toBe("octo/case#21");
+  });
+
   it("tracks branches and PRs stacked across tickets", async () => {
     const key = await project();
     const first = await item(key, { status: "todo" });
