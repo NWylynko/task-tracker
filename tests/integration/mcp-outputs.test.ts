@@ -90,6 +90,26 @@ describe("MCP tool outputs (TT-5)", () => {
       key: "OUT",
       description: "Every field populated.",
     });
+    // The website is null until set, and null clears it (TT-22).
+    const website = "https://outputs.example.com";
+    const projectOut = async () =>
+      (
+        (await ok("list_projects")).projects as {
+          key: string;
+          website: string | null;
+        }[]
+      ).find((project) => project.key === "OUT");
+    expect(await projectOut()).toMatchObject({ website: null });
+    for (const value of [website, null, website]) {
+      expect(
+        await ok("manage_project", {
+          action: "update",
+          key: "OUT",
+          website: value,
+        }),
+      ).toMatchObject({ key: "OUT", website: value });
+      expect(await projectOut()).toMatchObject({ website: value });
+    }
 
     // OUT-1 is the full ticket; OUT-2 and OUT-3 are its sub-items; OUT-4..6
     // are related to it in each way.

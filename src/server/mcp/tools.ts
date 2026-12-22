@@ -46,6 +46,7 @@ import {
   repoSchema,
   triageItemInput,
   updateItemInput,
+  websiteSchema,
   withdrawQuestionInput,
 } from "@/server/domain/inputs";
 import {
@@ -399,7 +400,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "List projects",
       description:
-        "Projects with their keys, repos and item counts per stage. Archived projects are left out unless includeArchived is true.",
+        "Projects with their keys, repos, website and item counts per stage. Archived projects are left out unless includeArchived is true.",
       input: z.object({ includeArchived: z.boolean().optional() }),
       output: z.object({ projects: z.array(projectOut) }),
       annotations: READ,
@@ -1234,13 +1235,14 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Create or update a project",
       description:
-        "Create a project (key, name, optional description and repos) or update one (name, description, repos, archived). Project keys are 2–10 letters or digits and can't change.",
+        "Create a project (key, name, optional description, repos and website) or update one (name, description, repos, website, archived). Project keys are 2–10 letters or digits and can't change.",
       input: z.object({
         action: z.enum(["create", "update"]),
         key: projectKeySchema,
         name: z.string().trim().min(1).max(100).optional(),
         description: markdownSchema.optional(),
         repos: z.array(repoSchema).max(20).optional(),
+        website: websiteSchema.optional(),
         archived: z
           .boolean()
           .optional()
@@ -1251,6 +1253,7 @@ export function registerTools(server: McpServer, connection: Connection) {
         name: z.string(),
         description: z.string(),
         repos: z.array(z.string()),
+        website: z.string().nullable(),
         archived: z.boolean(),
       }),
       annotations: UPSERT,
@@ -1270,6 +1273,7 @@ export function registerTools(server: McpServer, connection: Connection) {
           name: project.name,
           description: project.description,
           repos: project.repos,
+          website: project.website,
           archived: project.archivedAt !== null,
         },
       };

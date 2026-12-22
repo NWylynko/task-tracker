@@ -1,0 +1,11 @@
+# Keeps the pinned actions current. Its PRs change .github/, so they need the
+# workflows-reviewed label like any other.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

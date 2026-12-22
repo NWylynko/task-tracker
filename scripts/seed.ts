@@ -63,6 +63,7 @@ async function seed() {
     name: "Demo App",
     description: "A sample project to show the pipeline.",
     repos: ["acme/app"],
+    website: "https://app.example.com",
   });
   await createProject({
     key: "WEB",

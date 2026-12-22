@@ -2,6 +2,7 @@ import { RocketIcon } from "lucide-react";
 import { Suspense } from "react";
 import { ItemRow } from "@/components/board/item-row";
 import { MarkLiveDialog } from "@/components/board/mark-live-dialog";
+import { ItemList } from "@/components/item-list";
 import { Badge } from "@/components/ui/badge";
 import { deployedPulls, isDeployed } from "@/server/deployed-prs";
 import type { ItemSummary } from "@/server/domain/queries";
@@ -34,7 +35,7 @@ export function ReadyToDeploy({
           />
         </div>
       </div>
-      <ul>
+      <ItemList>
         {items.map((item) => (
           <ItemRow
             key={item.id}
@@ -49,7 +50,7 @@ export function ReadyToDeploy({
             }
           />
         ))}
-      </ul>
+      </ItemList>
     </section>
   );
 }

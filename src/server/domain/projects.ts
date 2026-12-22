@@ -16,6 +16,7 @@ export async function createProject(raw: unknown): Promise<ProjectRow> {
         name: input.name,
         description: input.description ?? "",
         repos: input.repos ?? [],
+        website: input.website ?? null,
       })
       .onConflictDoNothing()
       .returning();
@@ -44,6 +45,7 @@ export async function updateProject(raw: unknown): Promise<ProjectRow> {
           ? { description: input.description }
           : {}),
         ...(input.repos !== undefined ? { repos: input.repos } : {}),
+        ...(input.website !== undefined ? { website: input.website } : {}),
         ...(input.archived !== undefined
           ? { archivedAt: input.archived ? new Date() : null }
           : {}),
