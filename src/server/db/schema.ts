@@ -18,6 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { v7 as uuidv7 } from "uuid";
 import { ATTACHMENT_CONTENT_TYPES } from "@/lib/attachment-types";
+import type { Actor } from "@/server/domain/actor";
 
 /* ------------------------------------------------------------------ enums */
 
@@ -492,11 +493,37 @@ export const attachments = pgTable(
 );
 
 /**
+ * An upload in progress, from the web app or an agent
+ * (src/server/storage/upload-sessions.ts). In the database because any copy
+ * of the app may get its next chunk (TT-42). Its first `parts` chunks wait in
+ * storage. The row goes when the upload ends, or after a minute without news.
+ */
+export const uploadSessions = pgTable(
+  "upload_sessions",
+  {
+    id: uuid().primaryKey(),
+    /** Who started it, and so who the attachment is from. */
+    actor: jsonb().$type<Actor>().notNull(),
+    /** Null for a file added in the create dialog, before its item exists. */
+    itemKey: text(),
+    commentId: uuid(),
+    filename: text().notNull(),
+    contentType: text().notNull(),
+    size: integer().notNull(),
+    received: integer().notNull().default(0),
+    parts: integer().notNull().default(0),
+    /** A chunk is being handled. */
+    busy: boolean().notNull().default(false),
+    touchedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.touchedAt)],
+);
+
+/**
  * An agent's chunked upload from the create_upload MCP tool (TT-13). Only
  * the token's SHA-256 is stored. It is bound to the connection that asked
  * for it, the item (and comment), the declared size and type, and the
- * in-memory upload session (src/server/storage/upload-sessions.ts) its
- * chunks feed. It expires, and dies (`used_at`) when the session completes,
+ * upload session (`upload_sessions`) its chunks feed. It expires, and dies (`used_at`) when the session completes,
  * fails or times out.
  */
 export const attachmentUploads = pgTable(
@@ -504,7 +531,7 @@ export const attachmentUploads = pgTable(
   {
     id: id(),
     tokenHash: text().notNull(),
-    /** The upload session in this process's memory. */
+    /** Its row in `upload_sessions`, which goes when the upload ends. */
     sessionId: text().notNull(),
     connectionId: uuid()
       .notNull()

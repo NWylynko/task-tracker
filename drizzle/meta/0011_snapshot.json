@@ -1,5 +1,5 @@
 {
-  "id": "46cb00fa-af95-4838-912b-fd177020080f",
+  "id": "bd7d887a-2d96-46c5-b6cc-c45297122a20",
   "prevId": "d221b7a3-ab72-4bc9-8558-58a516378f12",
   "version": "7",
   "dialect": "postgresql",
@@ -1901,6 +1901,105 @@
       },
       "isRLSEnabled": false
     },
+    "public.upload_sessions": {
+      "name": "upload_sessions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_key": {
+          "name": "item_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "comment_id": {
+          "name": "comment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filename": {
+          "name": "filename",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_type": {
+          "name": "content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size": {
+          "name": "size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received": {
+          "name": "received",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "parts": {
+          "name": "parts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "busy": {
+          "name": "busy",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "touched_at": {
+          "name": "touched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "upload_sessions_touched_at_index": {
+          "name": "upload_sessions_touched_at_index",
+          "columns": [
+            {
+              "expression": "touched_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.work_records": {
       "name": "work_records",
       "schema": "",
@@ -1983,13 +2082,13 @@
         }
       },
       "indexes": {
-        "work_records_repo_branch_idx": {
-          "name": "work_records_repo_branch_idx",
+        "work_records_repo_branch_index": {
+          "name": "work_records_repo_branch_index",
           "columns": [
             {
-              "expression": "lower(\"repo\")",
+              "expression": "repo",
+              "isExpression": false,
               "asc": true,
-              "isExpression": true,
               "nulls": "last"
             },
             {
@@ -2008,9 +2107,9 @@
           "name": "work_records_repo_pr_idx",
           "columns": [
             {
-              "expression": "lower(\"repo\")",
+              "expression": "repo",
+              "isExpression": false,
               "asc": true,
-              "isExpression": true,
               "nulls": "last"
             },
             {

@@ -101,7 +101,7 @@ describe("chunked uploads", () => {
     const stored = await objectStore()?.get(`attachments/${attachment.id}`);
     expect(stored).toBeTruthy();
     expect(await readAll(stored as ReadableStream<Uint8Array>)).toEqual(bytes);
-    expect(openUploads()).toBe(0);
+    expect(await openUploads()).toBe(0);
   });
 
   it("joins several chunks into one file", async () => {
@@ -142,7 +142,7 @@ describe("chunked uploads", () => {
       }),
       "not_found",
     );
-    expect(openUploads()).toBe(0);
+    expect(await openUploads()).toBe(0);
   });
 
   it("passes on createAttachment's refusal (contents aren't the declared type)", async () => {
@@ -159,7 +159,7 @@ describe("chunked uploads", () => {
       putChunk(uploadId, 0, text.length, stream(text)),
       "invalid",
     );
-    expect(openUploads()).toBe(0);
+    expect(await openUploads()).toBe(0);
   });
 
   it("refuses a chunk cut short on the way, and out-of-order chunks", async () => {
@@ -191,7 +191,7 @@ describe("chunked uploads", () => {
       putChunk(second.uploadId, 5, 5, stream(bytes.slice(5, 10))),
       "invalid",
     );
-    expect(openUploads()).toBe(0);
+    expect(await openUploads()).toBe(0);
   });
 
   it("can be canceled", async () => {
@@ -201,8 +201,8 @@ describe("chunked uploads", () => {
       contentType: "image/png",
       size: 100,
     });
-    cancelUpload(uploadId);
-    expect(openUploads()).toBe(0);
+    await cancelUpload(uploadId);
+    expect(await openUploads()).toBe(0);
     const bytes = png(100);
     await expectRefusal(putChunk(uploadId, 0, 100, stream(bytes)), "not_found");
   });

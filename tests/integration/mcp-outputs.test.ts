@@ -161,6 +161,24 @@ describe("MCP tool outputs (TT-5)", () => {
       question: 2,
       reason: "Found it in the code.",
     });
+
+    // The third question is still open (TT-9).
+    expect(await ok("waiting_on_owner", { project: "OUT" })).toMatchObject({
+      total: 1,
+      projects: [
+        {
+          key: "OUT",
+          items: [
+            {
+              key: "OUT-1",
+              review: false,
+              merged: false,
+              questions: [{ number: 3, body: "Third?" }],
+            },
+          ],
+        },
+      ],
+    });
     await ok("answer_question", {
       key: "OUT-1",
       agent: "relay",

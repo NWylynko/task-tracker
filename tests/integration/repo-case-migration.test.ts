@@ -30,7 +30,7 @@ beforeAll(async () => {
     entries: { tag: string }[];
   };
   const at = journal.entries.findIndex(
-    (entry) => entry.tag === "0011_repo_any_case",
+    (entry) => entry.tag === "0012_repo_any_case",
   );
   expect(at).toBeGreaterThan(0);
   journal.entries = journal.entries.slice(0, at);

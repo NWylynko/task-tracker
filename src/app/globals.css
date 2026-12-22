@@ -141,22 +141,27 @@
 }
 
 /*
- * Shiki renders both themes into CSS variables (defaultColor: false); pick
- * by the active color scheme. !important beats the typography plugin's pre
- * colours.
+ * Code blocks. Shiki renders both themes into CSS variables (defaultColor:
+ * false); pick by the active color scheme. Blocks it doesn't highlight (the
+ * editor's preview, text shown as written) take the same themes' plain
+ * colours. !important beats the typography plugin's pre colours, which are
+ * for a dark box in both schemes.
  */
-.shiki {
+.shiki,
+.markdown :where(pre) {
   @apply overflow-x-auto rounded-md border px-3 py-2 text-[0.8125rem] leading-relaxed;
 }
 .shiki,
-.shiki span {
-  color: var(--shiki-light) !important;
-  background-color: var(--shiki-light-bg) !important;
+.shiki span,
+.markdown :where(pre) {
+  color: var(--shiki-light, #24292e) !important;
+  background-color: var(--shiki-light-bg, #fff) !important;
 }
 .dark .shiki,
-.dark .shiki span {
-  color: var(--shiki-dark) !important;
-  background-color: var(--shiki-dark-bg) !important;
+.dark .shiki span,
+.dark .markdown :where(pre) {
+  color: var(--shiki-dark, #e1e4e8) !important;
+  background-color: var(--shiki-dark-bg, #24292e) !important;
 }
 
 /* Rendered markdown in tickets and comments. */

@@ -254,20 +254,12 @@ export async function createAttachment(
   }
 
   const { head, stream } = await peek(toStream(body), SNIFF_BYTES);
-  const contentType = sniffContentType(head);
-  if (!contentType) {
+  let contentType: AttachmentContentType;
+  try {
+    contentType = checkContents(head, declared);
+  } catch (error) {
     await stream.cancel();
-    throw head.length === 0
-      ? new DomainError("invalid", "The file is empty.")
-      : unsupported();
-  }
-  if (!UNSPECIFIC.has(declared) && declared !== contentType) {
-    await stream.cancel();
-    throw new DomainError(
-      "invalid",
-      `The file says it is ${declared}, but its contents are ${contentType}.`,
-      { hint: "Upload it with its real type." },
-    );
+    throw error;
   }
   const kind = ATTACHMENT_TYPES[contentType].kind;
   const limit = limits[kind];
@@ -334,6 +326,27 @@ export async function createAttachment(
     });
     throw error;
   }
+}
+
+/** The type a file's first bytes show, which must be the declared one. */
+export function checkContents(
+  head: Uint8Array,
+  declared: string,
+): AttachmentContentType {
+  const contentType = sniffContentType(head);
+  if (!contentType) {
+    throw head.length === 0
+      ? new DomainError("invalid", "The file is empty.")
+      : unsupported();
+  }
+  if (!UNSPECIFIC.has(declared) && declared !== contentType) {
+    throw new DomainError(
+      "invalid",
+      `The file says it is ${declared}, but its contents are ${contentType}.`,
+      { hint: "Upload it with its real type." },
+    );
+  }
+  return contentType;
 }
 
 export function unsupported(): DomainError {

@@ -38,7 +38,7 @@ export function DELETE(
 ) {
   return ownerRoute(request, async () => {
     const { id } = await context.params;
-    cancelUpload(id);
+    await cancelUpload(id);
     return { canceled: true };
   });
 }

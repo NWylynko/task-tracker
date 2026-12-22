@@ -3,8 +3,10 @@ kind: Deployment
 metadata:
   name: task-tracker
 spec:
-  # One replica is plenty for one owner; real-time events go through
-  # Postgres, so a second pod during a rolling update is fine.
+  # One replica is plenty for one owner, but more are safe, and a rolling
+  # update runs two for a moment. Sign-ins, live events and unfinished uploads
+  # are shared through Postgres and the storage, so any pod can take any
+  # request. Rate limits are counted per pod, so each extra pod loosens them.
   replicas: 1
   revisionHistoryLimit: 3
   strategy:

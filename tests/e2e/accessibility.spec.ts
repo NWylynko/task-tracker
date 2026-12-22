@@ -247,15 +247,49 @@ const openBoard: Open = (page, { key, name }) =>
 const openItem: Open = (page, { ticket, name }) =>
   visit(page, `/${ticket}`, name);
 
+/** What a code block looks like, apart from its syntax colours. */
+function boxStyle(element: Element) {
+  const style = getComputedStyle(element);
+  return Object.fromEntries(
+    [
+      "color",
+      "background-color",
+      "border",
+      "border-radius",
+      "padding",
+      "margin",
+      "font-size",
+      "line-height",
+      "overflow-x",
+    ].map((name) => [name, style.getPropertyValue(name)]),
+  );
+}
+
 /** Every screen of the app, and how to get it ready to audit. */
 const SCREENS: Record<string, Open> = {
   home: (page, { name }) => visit(page, "/", name),
   board: openBoard,
   item: openItem,
+  // The preview has no syntax colours, but its code blocks look the same
+  // otherwise (TT-40).
+  "description preview": async (page, seeded) => {
+    await openItem(page, seeded);
+    const block = page
+      .locator(".markdown pre")
+      .filter({ hasText: "const attempts" });
+    await expect(block).toHaveCount(1);
+    const saved = await block.evaluate(boxStyle);
+    await page.getByRole("button", { name: "Edit description" }).click();
+    await page.getByRole("tab", { name: "Preview" }).first().click();
+    await expect(page.locator(".shiki")).toHaveCount(0);
+    await expect(block).toBeVisible();
+    expect(await block.evaluate(boxStyle)).toEqual(saved);
+  },
   "ranked board": (page, { ranked }) =>
     visit(page, `/projects/${ranked.key}`, ranked.name),
   "item with a question": (page, { questioned, name }) =>
     visit(page, `/${questioned}`, name),
+  inbox: (page, { name }) => visit(page, "/inbox", name),
   manual: (page, { name }) => visit(page, "/manual", name),
   parked: (page, { name }) => visit(page, "/parked", name),
   canceled: (page, { name }) => visit(page, "/canceled", name),
