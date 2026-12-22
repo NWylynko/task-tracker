@@ -409,6 +409,47 @@ describe("move_item claim: false (TT-16)", () => {
   });
 });
 
+describe("parents with sub-items (TT-15)", () => {
+  it("claim_item and move_item return a note about them", async () => {
+    const create = async (extra: Record<string, unknown> = {}) =>
+      String(
+        (
+          await ok("create_item", {
+            project: "OUT",
+            title: "Umbrella work",
+            type: "feature",
+            status: "todo",
+            ...extra,
+          })
+        ).key,
+      );
+    const parent = await create();
+    const child = await create({ parent });
+
+    const claimed = await ok("claim_item", { key: parent, agent: "worker" });
+    expect(claimed.note).toBe(
+      `${parent}'s work is in sub-item ${child}; claim that instead.`,
+    );
+    await ok("release_item", { key: parent, agent: "worker" });
+    expect(
+      (await ok("claim_item", { key: child, agent: "worker" })).note,
+    ).toBeNull();
+
+    const moved = await ok("move_item", {
+      key: child,
+      agent: "worker",
+      to: "live",
+    });
+    expect(moved.note).toContain(`move ${parent} to live`);
+    const finished = await ok("move_item", {
+      key: parent,
+      agent: "worker",
+      to: "live",
+    });
+    expect(finished.note).toBeNull();
+  });
+});
+
 describe("structuredOutput", () => {
   const schema = z.object({
     a: z.string(),

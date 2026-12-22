@@ -29,6 +29,7 @@ import {
 } from "@/server/domain/questions";
 import { addLink, removeLink } from "@/server/domain/links";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
+import { claimInsteadNote, finishNote } from "@/server/domain/umbrella";
 import { getStack, recordWork } from "@/server/domain/work";
 import { agent, expectRefusal, owner } from "../support/actors";
 import { setupTestDatabase } from "../support/db";
@@ -701,6 +702,69 @@ describe("relations, search and finding work", () => {
     expect(
       (await findWork(database.db, { project: key })).map((entry) => entry.key),
     ).toContain(blocked);
+  });
+
+  describe("a parent is an umbrella for its sub-items (TT-15)", () => {
+    const ready = async (key: string) =>
+      (await findWork(database.db, { project: key })).map((entry) => entry.key);
+
+    it("lists the sub-items instead of the parent", async () => {
+      const key = await project();
+      const parent = await item(key, { status: "todo" });
+      expect(await ready(key)).toEqual([parent]);
+
+      const first = await item(key, { status: "todo", parent });
+      const second = await item(key, { status: "triaged", parent });
+      expect(await ready(key)).toEqual([first]);
+      expect(claimInsteadNote(await detail(parent))).toBe(
+        `${parent}'s work is in sub-items ${first}, ${second}; claim one of those.`,
+      );
+      expect(claimInsteadNote(await detail(first))).toBeNull();
+
+      // The parent can still be claimed.
+      await claimItem(agent("lead"), { key: parent });
+      expect((await detail(parent)).claim?.agent).toBe("lead");
+    });
+
+    it("lists the parent again once every sub-item is canceled, not parked", async () => {
+      const key = await project();
+      const parent = await item(key, { status: "todo" });
+      const child = await item(key, { status: "todo", parent });
+      await holdItem(owner, { key: child, kind: "parked", reason: "later" });
+      expect(await ready(key)).toEqual([]);
+      await liftHold(owner, { key: child });
+      await holdItem(owner, { key: child, kind: "canceled", reason: "no" });
+      expect(await ready(key)).toEqual([parent]);
+      const canceled = await detail(parent);
+      expect(claimInsteadNote(canceled)).toBeNull();
+      expect(finishNote(canceled)).toBeNull();
+    });
+
+    it("suggests finishing the parent when the last sub-item is live, and moves nothing", async () => {
+      const key = await project();
+      const parent = await item(key, { status: "todo" });
+      const first = await item(key, { status: "todo", parent });
+      const second = await item(key, { status: "todo", parent });
+      const dropped = await item(key, { status: "todo", parent });
+      await holdItem(owner, { key: dropped, kind: "canceled", reason: "no" });
+
+      await moveItem(owner, { key: first, to: "live" });
+      expect(finishNote(await detail(parent))).toBeNull();
+      expect(claimInsteadNote(await detail(parent))).toBe(
+        `${parent}'s work is in sub-item ${second}; claim that instead.`,
+      );
+
+      await moveItem(owner, { key: second, to: "live" });
+      const done = await detail(parent);
+      expect(done.status).toBe("todo");
+      expect(claimInsteadNote(done)).toBeNull();
+      expect(finishNote(done)).toContain(`move ${parent} to live`);
+      // Finishing it is the last agent's job, not new work to pick up.
+      expect(await ready(key)).toEqual([]);
+
+      await moveItem(owner, { key: parent, to: "live" });
+      expect(finishNote(await detail(parent))).toBeNull();
+    });
   });
 
   describe("a blocker counts as done when it is live or merged (TT-14)", () => {
