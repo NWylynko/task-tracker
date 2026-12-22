@@ -311,6 +311,13 @@ export const questions = pgTable(
     /** Q1, Q2, ... within the item. */
     number: integer().notNull(),
     body: text().notNull(),
+    /** Ready-made answers the owner can pick with one click, in order. */
+    options: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** The asker's pick among `options`, counted from 1. */
+    recommended: integer(),
     askedByKind: actorKind().notNull(),
     askedByName: text().notNull(),
     askedByConnectionId: uuid().references(() => agentConnections.id, {
@@ -337,6 +344,10 @@ export const questions = pgTable(
     check(
       "questions_answered_or_withdrawn",
       sql`NOT (${t.answer} IS NOT NULL AND ${t.withdrawnAt} IS NOT NULL)`,
+    ),
+    check(
+      "questions_recommended_is_an_option",
+      sql`${t.recommended} IS NULL OR ${t.recommended} BETWEEN 1 AND cardinality(${t.options})`,
     ),
   ],
 );

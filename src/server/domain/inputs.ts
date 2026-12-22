@@ -214,14 +214,56 @@ export const releaseItemInput = z.object({
 
 /* -------------------------------------------------------------- questions */
 
+const questionBodySchema = markdownSchema.pipe(z.string().trim().min(1));
+
+/** A question: its text alone, or with answers to pick from (TT-27). */
+export const questionSchema = z.union([
+  questionBodySchema,
+  z
+    .strictObject({
+      body: questionBodySchema.describe("The question, as markdown"),
+      options: z
+        .array(z.string().trim().min(1).max(500))
+        .max(10)
+        .optional()
+        .describe(
+          "Complete answers the owner can pick with one click, as plain text. The one picked becomes the answer, word for word",
+        ),
+      recommended: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("The option you recommend, counted from 1"),
+    })
+    .superRefine(({ options = [], recommended }, ctx) => {
+      if (new Set(options).size !== options.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["options"],
+          message: "options must differ from each other",
+        });
+      }
+      if (recommended !== undefined && recommended > options.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["recommended"],
+          message: `recommended is an option's number, counted from 1; there are ${options.length} options`,
+        });
+      }
+    }),
+]);
+
+export type QuestionInput = z.output<typeof questionSchema>;
+
 export const askQuestionsInput = z.object({
   key: itemKeySchema,
   questions: z
-    .array(markdownSchema.pipe(z.string().trim().min(1)))
+    .array(questionSchema)
     .min(1)
     .max(10)
     .describe(
-      "One decision per question, with options and your recommendation",
+      "One decision per question. For a choice, pass { body, options, recommended } so the owner can answer with one click; otherwise a plain string",
     ),
 });
 
@@ -336,9 +378,10 @@ export const triageItemInput = z.object({
   priority: prioritySchema.optional(),
   labels: z.array(labelNameSchema).max(20).optional(),
   questions: z
-    .array(markdownSchema.pipe(z.string().trim().min(1)))
+    .array(questionSchema)
     .max(10)
-    .optional(),
+    .optional()
+    .describe("As in ask_questions: plain strings, or with options"),
   subItems: z
     .array(
       z.object({

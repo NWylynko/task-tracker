@@ -175,6 +175,61 @@ describe("projects and items", () => {
 });
 
 describe("open questions", () => {
+  it("can carry answer options and a recommendation (TT-27)", async () => {
+    const key = await project();
+    const ticket = await item(key, { status: "triaged" });
+    await askQuestions(agent("asker"), {
+      key: ticket,
+      questions: [
+        "Which region?",
+        {
+          body: "Delete or keep?",
+          options: [" Delete after 30 days ", "Keep with a badge"],
+          recommended: 1,
+        },
+        { body: "Anything else?" },
+      ],
+    });
+    expect((await detail(ticket)).questions).toMatchObject([
+      { body: "Which region?", options: [], recommended: null },
+      {
+        body: "Delete or keep?",
+        options: ["Delete after 30 days", "Keep with a badge"],
+        recommended: 1,
+      },
+      { body: "Anything else?", options: [], recommended: null },
+    ]);
+
+    // An option is an answer like any other, and so is anything else.
+    await answerQuestion(owner, {
+      key: ticket,
+      question: 2,
+      answer: "Keep with a badge",
+    });
+    await answerQuestion(owner, { key: ticket, question: 1, answer: "Tokyo" });
+    expect((await detail(ticket)).questions).toMatchObject([
+      { state: "answered", answer: "Tokyo" },
+      { state: "answered", answer: "Keep with a badge" },
+      { state: "open", answer: null },
+    ]);
+
+    for (const [question, message] of [
+      [{ body: "?", options: ["a", "b"], recommended: 3 }, /counted from 1/],
+      [{ body: "?", options: ["a", "b"], recommended: 0 }, /./],
+      [{ body: "?", recommended: 1 }, /there are 0 options/],
+      [{ body: "?", options: ["a", " a"] }, /differ/],
+      [{ body: "?", options: [" "] }, /./],
+      [{ body: " ", options: ["a"] }, /./],
+      [{ body: "?", choices: ["a"] }, /./],
+    ] as const) {
+      await expectRefusal(
+        askQuestions(agent("asker"), { key: ticket, questions: [question] }),
+        "invalid",
+        message,
+      );
+    }
+  });
+
   it("block leaving Triaged for Todo until answered, for owner and agents", async () => {
     const key = await project();
     const ticket = await item(key, { status: "triaged" });

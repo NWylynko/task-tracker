@@ -117,7 +117,15 @@ async function seed() {
     priority: "high",
     labels: ["backend"],
     questions: [
-      "Should archived projects be included in search results?",
+      {
+        body: "Should archived projects be included in search results? I'd leave them out: their tickets are rarely what you're after.",
+        options: [
+          "Leave archived projects out",
+          "Include them, marked as archived",
+          "Include them only when a filter asks for it",
+        ],
+        recommended: 1,
+      },
       "Is a 300ms debounce OK for search-as-you-type on mobile?",
     ],
   });

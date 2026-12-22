@@ -142,6 +142,10 @@ export type ItemSummary = {
 export type QuestionView = {
   number: number;
   body: string;
+  /** Ready-made answers to pick from; empty for a plain question. */
+  options: string[];
+  /** The asker's pick among `options`, counted from 1. */
+  recommended: number | null;
   askedBy: string;
   askedByKind: ActorKind;
   askedAt: Date;
@@ -1053,6 +1057,8 @@ export async function getItemDetail(
     questions: questionRows.map((question) => ({
       number: question.number,
       body: question.body,
+      options: question.options,
+      recommended: question.recommended,
       askedBy: question.askedByName,
       askedByKind: question.askedByKind,
       askedAt: question.createdAt,
