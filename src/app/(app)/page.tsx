@@ -84,7 +84,9 @@ async function ProjectCards() {
           key={project.key}
           className="relative h-full transition-shadow hover:ring-foreground/30"
         >
-          <CardHeader>
+          {/* Not a size container: in some browsers that would make the
+              title's link cover only this header. */}
+          <CardHeader className="[container-type:normal]">
             <CardTitle>
               <Link
                 href={`/projects/${project.key}`}
@@ -129,7 +131,8 @@ async function ProjectCards() {
             </p>
             <ProjectLinks
               project={project}
-              className="relative z-10 w-fit max-w-full"
+              // Clicks between the links go to the card.
+              className="pointer-events-none relative z-10 [&_a]:pointer-events-auto"
             />
           </CardContent>
         </Card>
