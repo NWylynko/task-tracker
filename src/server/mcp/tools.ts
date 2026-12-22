@@ -504,7 +504,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Search items",
       description:
-        "Full-text search (quotes, -exclude and OR work) plus filters. Held items are excluded unless `held` says otherwise. Page with `cursor` from the previous result.",
+        "Full-text search (quotes, -exclude and OR work) plus filters. Held items are excluded unless `held` says otherwise. `readyToDeploy: true` lists merged tickets waiting for a deploy. Page with `cursor` from the previous result.",
       input: itemFiltersSchema.extend({
         limit: z.number().int().min(1).max(100).optional(),
         cursor: z

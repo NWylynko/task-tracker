@@ -458,6 +458,12 @@ export const itemFiltersSchema = z.object({
     ),
   held: z.enum(["exclude", "include", "only"]).optional(),
   hasOpenQuestions: z.boolean().optional(),
+  readyToDeploy: z
+    .boolean()
+    .optional()
+    .describe(
+      "Merged but not live: in in_review, with every work record merged or closed and at least one merged",
+    ),
   parent: itemKeySchema.optional(),
 });
 
