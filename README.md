@@ -411,4 +411,5 @@ in and working a ticket over MCP, and an [axe](https://github.com/dequelabs/axe-
 check of every screen against WCAG 2.2 AA in light and dark mode.
 
 `pnpm build && pnpm screenshots` regenerates the screenshots in this README
-from the demo seed.
+from the demo seed. `pnpm icons` makes the favicon and app icons from the mark in
+`src/lib/brand.ts`.
