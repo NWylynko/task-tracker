@@ -164,3 +164,10 @@
 .markdown :not(pre) > code {
   @apply rounded bg-muted px-1 py-0.5 text-[0.85em] font-normal;
 }
+/* Collapsible sections (>>> Title … >>>). */
+.markdown details {
+  @apply my-3 rounded-md border px-3;
+}
+.markdown summary {
+  @apply -mx-3 cursor-pointer rounded-md px-3 py-2 font-medium;
+}

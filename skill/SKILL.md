@@ -58,6 +58,17 @@ original report stays in the history. Aim for:
   `high`, `medium`, `low` or `none`.
 - **Sub-items**: if the work needs more than one PR, split it with
   `subItems`. Each becomes a triaged child ticket.
+- **Agent notes**: put detail only an agent needs (files, pitfalls, test
+  commands) last, in a collapsible section. It is folded on the page, and you
+  still get the full text from `get_item`. It works in comments too:
+
+  ```text
+  >>> Agent notes
+  - The worker is in `src/worker.ts`.
+  >>>
+  ```
+
+  Each marker goes on its own line, not indented.
 
 **External links**: link a ticket to things outside the tracker (the Linear
 ticket it came from, a GitHub issue, a doc) with `add_link` (https URL, optional
