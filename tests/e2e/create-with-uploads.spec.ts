@@ -10,7 +10,11 @@ const TINY_WEBM = readFileSync(
 );
 
 /** Pastes a PNG into a textarea, as a screenshot from the clipboard. */
-async function pasteImage(box: Locator, name: string) {
+async function pasteImage(
+  box: Locator,
+  name: string,
+  bytes: Uint8Array = TINY_PNG,
+) {
   await box.focus();
   await box.evaluate(
     (textarea, file) => {
@@ -24,7 +28,7 @@ async function pasteImage(box: Locator, name: string) {
         new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
       );
     },
-    { name, bytes: Array.from(TINY_PNG) },
+    { name, bytes: Array.from(bytes) },
   );
 }
 
@@ -40,17 +44,19 @@ async function expectLoaded(image: Locator) {
     .poll(() =>
       image.evaluate((element: HTMLImageElement) => element.naturalWidth),
     )
-    .toBe(1);
+    .toBeGreaterThan(0);
 }
 
 test("an image pasted while creating an item ends up on that item", async ({
   page,
 }) => {
   await createProject(page, uniqueKey("CU"));
+  // Full size: its preview is taller than the window can fit.
+  const screenshot = await page.screenshot();
   const { dialog, description } = await openDialog(page);
   await dialog.getByLabel("Title").fill("Broken button");
   await description.fill("It looks like this:");
-  await pasteImage(description, "pasted.png");
+  await pasteImage(description, "pasted.png", screenshot);
   await expect(description).toHaveValue(
     /^It looks like this:\n!\[pasted\.png\]\(\/attachments\/[0-9a-f-]{36}\)\n$/,
   );

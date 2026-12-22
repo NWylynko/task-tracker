@@ -122,7 +122,8 @@ export function CreateItemDialog({
   return (
     <Dialog open={isOpen} onOpenChange={setOpen}>
       {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
-      <DialogContent className="sm:max-w-xl">
+      {/* Scrolls: an image's preview can be taller than the window. */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <form
           onSubmit={(event) => {
             event.preventDefault();
