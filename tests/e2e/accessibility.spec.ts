@@ -81,6 +81,7 @@ async function seedEveryState(browser: Browser, owner: Page): Promise<Seeded> {
     name,
     description: "Every state a ticket can be in.",
     repos: [repo],
+    website: `https://${key.toLowerCase()}.example.com`,
   });
   await callTool(agent, "manage_labels", {
     action: "create",

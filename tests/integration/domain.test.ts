@@ -78,6 +78,41 @@ describe("projects and items", () => {
     );
   });
 
+  it("sets, keeps and clears a project's website, https only (TT-22)", async () => {
+    const key = await project();
+    const website = async () =>
+      (await listProjects(database.db)).find((entry) => entry.key === key)
+        ?.website;
+    expect(await website()).toBeNull();
+    await updateProject({ key, website: " https://example.com/app " });
+    expect(await website()).toBe("https://example.com/app");
+    // Changing something else leaves it alone.
+    await updateProject({ key, name: "Renamed" });
+    expect(await website()).toBe("https://example.com/app");
+    expect((await projectBoard(database.db, key)).project.website).toBe(
+      "https://example.com/app",
+    );
+    for (const bad of [
+      "http://example.com",
+      "javascript:alert(1)",
+      "example.com",
+      "https://",
+      "https://exa mple.com",
+      "",
+    ]) {
+      await expectRefusal(updateProject({ key, website: bad }), "invalid");
+    }
+    await updateProject({ key, website: null });
+    expect(await website()).toBeNull();
+
+    const created = await createProject({
+      key: `${key}W`,
+      name: "With a site",
+      website: "https://example.org",
+    });
+    expect(created.website).toBe("https://example.org");
+  });
+
   it("creates labels on the fly for the owner but not for agents", async () => {
     const key = await project();
     const ticket = await item(key, { labels: ["frontend", "Frontend"] });

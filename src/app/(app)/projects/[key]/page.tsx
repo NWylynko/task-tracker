@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { FilterBar } from "@/components/board/filter-bar";
 import { StageBoard } from "@/components/board/stage-board";
 import { CreateItemDialog } from "@/components/create-item-dialog";
+import { ProjectLinks } from "@/components/project-links";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadBoardFilters } from "@/lib/board-filters";
@@ -93,14 +94,7 @@ async function Board({
               {board.project.key}
             </span>
           </h1>
-          {board.project.repos.length > 0 ? (
-            <p
-              className="truncate font-mono text-xs text-muted-foreground"
-              title={board.project.repos.join(" · ")}
-            >
-              {board.project.repos.join(" · ")}
-            </p>
-          ) : null}
+          <ProjectLinks project={board.project} className="mt-0.5" />
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {board.held.parked > 0 ? (
