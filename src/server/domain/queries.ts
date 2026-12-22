@@ -503,6 +503,14 @@ function filterConditions(filters: ItemFilters): SQL[] {
   if (filters.hasOpenQuestions === true) conditions.push(openQuestion);
   if (filters.hasOpenQuestions === false)
     conditions.push(sql`not ${openQuestion}`);
+  if (filters.readyToDeploy !== undefined) {
+    const record = (state: SQL) =>
+      sql`exists (select 1 from ${workRecords} where ${workRecords.itemId} = ${items.id} and ${state})`;
+    const ready = sql`(${items.status} = 'in_review'
+      and ${record(sql`${workRecords.state} = 'merged'`)}
+      and not ${record(sql`${workRecords.state} = 'open'`)})`;
+    conditions.push(filters.readyToDeploy ? ready : sql`not ${ready}`);
+  }
   if (filters.parent) {
     const { projectKey, number } = parseItemKey(filters.parent);
     const parent = alias(items, "parent_item");

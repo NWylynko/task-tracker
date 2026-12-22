@@ -23,6 +23,8 @@ updates live as agents work.
   records its branch and PR (including PRs stacked on other tickets' PRs) and
   posts short progress updates, so you can see who is doing what and where
   it got to.
+- **Ready to deploy.** Merged tickets that aren't live yet are listed at the
+  top of their project, with one button to mark them live after a deploy.
 - **Holds.** Park a ticket that's blocked outside the tracker, or cancel it,
   without losing its stage.
 

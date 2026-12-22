@@ -29,6 +29,7 @@ import {
   withdrawQuestion,
 } from "@/server/domain/questions";
 import { addLink, removeLink } from "@/server/domain/links";
+import { markLive } from "@/server/domain/ready-to-deploy";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { claimInsteadNote, finishNote } from "@/server/domain/umbrella";
 import { getStack, recordWork } from "@/server/domain/work";
@@ -1039,6 +1040,72 @@ describe("relations, search and finding work", () => {
     const live = narrow.groups.find((group) => group.status === "live");
     expect(live?.items).toHaveLength(0);
     expect(live?.hidden).toBe(1);
+  });
+});
+
+describe("ready to deploy (TT-7)", () => {
+  /** A ticket in In Review whose records have the given states. */
+  async function reviewed(projectKey: string, ...states: string[]) {
+    const key = await item(projectKey, { status: "todo" });
+    const worker = agent("worker");
+    await claimItem(worker, { key, start: true });
+    for (const [index, state] of states.entries()) {
+      await recordWork(worker, {
+        key,
+        repo: "acme/web",
+        branch: `${key}-${String(index)}`,
+        state,
+      });
+    }
+    await moveItem(worker, { key, to: "in_review" });
+    return key;
+  }
+  const ready = async (projectKey: string, readyToDeploy = true) =>
+    (
+      await searchItems(database.db, { project: projectKey, readyToDeploy })
+    ).items
+      .map((entry) => entry.key)
+      .sort();
+
+  it("lists reviewed tickets whose records are all merged or closed", async () => {
+    const key = await project();
+    const merged = await reviewed(key, "merged");
+    const mixed = await reviewed(key, "merged", "closed");
+    const open = await reviewed(key, "merged", "open");
+    const closed = await reviewed(key, "closed");
+    const none = await reviewed(key);
+    const early = await reviewed(key, "merged");
+    await moveItem(owner, { key: early, to: "in_progress" });
+    const held = await reviewed(key, "merged");
+    await holdItem(owner, { key: held, kind: "parked", reason: "later" });
+
+    expect(await ready(key)).toEqual([merged, mixed].sort());
+    expect(await ready(key, false)).toEqual([open, closed, none, early].sort());
+  });
+
+  it("marks tickets live one by one, refusing any that aren't ready", async () => {
+    const key = await project();
+    const first = await reviewed(key, "merged");
+    const second = await reviewed(key, "merged");
+    const open = await reviewed(key, "open");
+
+    const result = await markLive(owner, { keys: [first, open, second] });
+    expect(result.moved).toEqual([first, second]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]?.key).toBe(open);
+    expect(result.failed[0]?.reason).toContain("no longer ready");
+    expect((await detail(open)).status).toBe("in_review");
+    for (const moved of [first, second]) {
+      expect(await detail(moved)).toMatchObject({
+        status: "live",
+        claim: null,
+      });
+      const timeline = await getTimeline(database.db, moved, {
+        include: ["activity"],
+      });
+      expect(JSON.stringify(timeline)).toContain('"deployed"');
+    }
+    expect(await ready(key)).toEqual([]);
   });
 });
 
