@@ -14,6 +14,7 @@ import { db } from "@/server/db/client";
 import { DomainError } from "@/server/domain/errors";
 import { allowedMoves } from "@/server/domain/pipeline";
 import {
+  LIVE_WITHIN_DAYS,
   listLabels,
   listProjects,
   projectBoard,
@@ -59,7 +60,7 @@ async function Board({
           filters.claim === null ? undefined : filters.claim === "claimed",
         hasOpenQuestions: filters.questions || undefined,
       },
-      { liveWithinDays: filters.live === "all" ? null : 14 },
+      { liveWithinDays: filters.live === "all" ? null : LIVE_WITHIN_DAYS },
     );
   } catch (error) {
     if (error instanceof DomainError && error.code === "not_found") notFound();

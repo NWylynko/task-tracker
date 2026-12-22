@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
 import type { ItemStatus } from "@/lib/enums";
+import { rememberTrail } from "@/lib/item-trail";
 
 type Result = {
   key: string;
@@ -184,6 +185,7 @@ export function CommandPalette({ projects }: { projects: Project[] }) {
                     key={result.key}
                     value={`item-${result.key}`}
                     onSelect={() => {
+                      rememberTrail(results.map(({ key }) => key));
                       go(`/${result.key}`);
                     }}
                   >

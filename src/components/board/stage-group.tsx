@@ -4,6 +4,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { ItemList } from "@/components/item-list";
 import { StatusIcon } from "@/components/item-meta";
 import { STATUS_META } from "@/lib/display";
 import {
@@ -97,7 +98,7 @@ export function StageGroup({
               Nothing here.
             </p>
           ) : (
-            <ul>{children}</ul>
+            <ItemList>{children}</ItemList>
           )}
         </CollapsibleContent>
       </section>
