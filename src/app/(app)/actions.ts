@@ -26,6 +26,7 @@ import {
 import { createLabel, deleteLabel, updateLabel } from "@/server/domain/labels";
 import { createProject, updateProject } from "@/server/domain/projects";
 import { searchItems } from "@/server/domain/queries";
+import { rankItem } from "@/server/domain/ranking";
 import {
   answerQuestion,
   askQuestions,
@@ -86,6 +87,10 @@ export async function updateItemAction(input: unknown) {
 
 export async function moveItemAction(input: unknown) {
   return run((owner) => moveItem(owner, input));
+}
+
+export async function rankItemAction(input: unknown) {
+  return run((owner) => rankItem(owner, input));
 }
 
 export async function holdItemAction(input: unknown) {

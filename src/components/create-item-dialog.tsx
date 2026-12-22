@@ -40,12 +40,14 @@ import {
   ITEM_TYPES,
   type ItemPriority,
   type ItemType,
+  type ProjectOrdering,
 } from "@/lib/enums";
 import type { AttachmentSettings } from "@/lib/uploads";
 import { useAction } from "@/lib/use-action";
+import { cn } from "@/lib/utils";
 
 type Props = {
-  projects: { key: string; name: string }[];
+  projects: { key: string; name: string; ordering: ProjectOrdering }[];
   attachmentSettings: AttachmentSettings;
   defaultProject?: string | undefined;
   parent?: string | undefined;
@@ -74,6 +76,9 @@ export function CreateItemDialog({
   const setOpen = onOpenChange ?? setInternalOpen;
   const [chosenProject, setProject] = useState<string | null>(null);
   const project = chosenProject ?? defaultProject ?? projects[0]?.key ?? "";
+  /** Its tickets have a strict order, so no priority. */
+  const ranked =
+    projects.find((entry) => entry.key === project)?.ordering === "rank";
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -96,7 +101,7 @@ export function CreateItemDialog({
         title,
         description,
         type,
-        priority,
+        ...(ranked ? {} : { priority }),
         status,
         uploads: uploads.filter((id) => description.includes(id)),
         ...(parent ? { parent } : {}),
@@ -212,28 +217,30 @@ export function CreateItemDialog({
                 ))}
               </ToggleGroup>
             </Field>
-            <div className="grid grid-cols-2 gap-4">
-              <Field>
-                <FieldLabel htmlFor="item-priority">Priority</FieldLabel>
-                <Select
-                  value={priority}
-                  onValueChange={(value) => {
-                    setPriority(value as ItemPriority);
-                  }}
-                >
-                  <SelectTrigger id="item-priority" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ITEM_PRIORITIES.map((value) => (
-                      <SelectItem key={value} value={value}>
-                        <PriorityIcon priority={value} />{" "}
-                        {PRIORITY_META[value].label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+            <div className={cn("grid gap-4", !ranked && "grid-cols-2")}>
+              {ranked ? null : (
+                <Field>
+                  <FieldLabel htmlFor="item-priority">Priority</FieldLabel>
+                  <Select
+                    value={priority}
+                    onValueChange={(value) => {
+                      setPriority(value as ItemPriority);
+                    }}
+                  >
+                    <SelectTrigger id="item-priority" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ITEM_PRIORITIES.map((value) => (
+                        <SelectItem key={value} value={value}>
+                          <PriorityIcon priority={value} />{" "}
+                          {PRIORITY_META[value].label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
               <Field>
                 <FieldLabel htmlFor="item-start">Start in</FieldLabel>
                 <Select

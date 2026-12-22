@@ -39,6 +39,7 @@ import {
 } from "./item-store";
 import { mutation, parseInput, type MutationContext } from "./mutation";
 import { attachPendingUploads } from "./pending-uploads";
+import { bottomRank } from "./ranking";
 import {
   checkMove,
   claimAfterMove,
@@ -73,6 +74,7 @@ async function insertItem(
     .where(and(eq(projects.key, input.project), isNull(projects.archivedAt)))
     .returning({
       id: projects.id,
+      ordering: projects.ordering,
       number: sql<number>`${projects.nextNumber} - 1`,
     });
   if (!allocated) {
@@ -96,6 +98,10 @@ async function insertItem(
       status: input.status ?? "backlog",
       parentId,
       owner: input.owner ?? false,
+      // At the bottom of the project, so of its stage too.
+      ...(allocated.ordering === "rank"
+        ? { rank: bottomRank(allocated.id) }
+        : {}),
       createdByKind: actor.kind,
       createdByName: actor.name,
       createdByConnectionId: actorConnectionId(actor),

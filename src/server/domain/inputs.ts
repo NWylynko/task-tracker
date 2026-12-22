@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   ITEM_PRIORITIES,
+  PROJECT_ORDERINGS,
   ITEM_STATUSES,
   ITEM_TYPES,
   LABEL_COLORS,
@@ -68,11 +69,18 @@ export const labelNameSchema = z.string().trim().min(1).max(50);
 
 /* --------------------------------------------------------------- projects */
 
+export const orderingSchema = z
+  .enum(PROJECT_ORDERINGS)
+  .describe(
+    "How its tickets are ordered: by priority (the default), or in one strict ranking, top first (see rank_item)",
+  );
+
 export const createProjectInput = z.object({
   key: projectKeySchema,
   name: z.string().trim().min(1).max(100),
   description: markdownSchema.optional(),
   repos: z.array(repoSchema).max(20).optional(),
+  ordering: orderingSchema.optional(),
 });
 
 export const updateProjectInput = z.object({
@@ -80,6 +88,7 @@ export const updateProjectInput = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   description: markdownSchema.optional(),
   repos: z.array(repoSchema).max(20).optional(),
+  ordering: orderingSchema.optional(),
   archived: z.boolean().optional(),
 });
 
@@ -369,6 +378,17 @@ export const triageItemInput = z.object({
     .describe(
       "Move straight to todo when there are no open questions; otherwise the item goes to triaged",
     ),
+});
+
+/** One of before and after; rankItem checks it's exactly one. */
+export const rankItemInput = z.object({
+  key: itemKeySchema,
+  before: itemKeySchema
+    .optional()
+    .describe("Rank it right above this ticket (same project)"),
+  after: itemKeySchema
+    .optional()
+    .describe("Rank it right below this ticket (same project)"),
 });
 
 /* --------------------------------------------------------------- queries */

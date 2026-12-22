@@ -20,7 +20,11 @@ async function Palette() {
   const projects = await listProjects(db());
   return (
     <CommandPalette
-      projects={projects.map(({ key, name }) => ({ key, name }))}
+      projects={projects.map(({ key, name, ordering }) => ({
+        key,
+        name,
+        ordering,
+      }))}
       attachmentSettings={attachmentSettings()}
     />
   );

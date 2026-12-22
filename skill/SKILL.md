@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.9.0
+version: 1.10.0
 ---
 
 # Working in the task tracker
@@ -117,6 +117,26 @@ records that you relayed it.
 To find work, use `find_work`: tickets in `todo` that are unclaimed, not the
 owner's, not held, without open questions, not blocked by unfinished `blocks` relations and
 without sub-items, sorted by priority then age.
+
+**Ranked projects have one strict order.** A project orders its tickets by
+priority (the default) or by rank; `list_projects` says which (`ordering`).
+In a ranked project:
+
+- `find_work` with `project` lists tickets exactly in the owner's order. Take
+  the first one you can do. Each ticket's `rank` is its place in its stage.
+- Priorities have no effect and the owner doesn't see them. They are kept, so
+  switching back restores them.
+- New tickets go to the bottom. The ranking spans all stages, so a ticket
+  keeps its place when it moves.
+- `rank_item` puts a ticket right above (`before`) or below (`after`) another
+  one. Use it to pass on the owner's order, not to set your own. It also works
+  on tickets other agents have claimed. To pass on a whole list, rank the second
+  after the first, the third after the second, and so on.
+
+Switch a project with `manage_project` (`ordering`) only when the owner asks.
+A project ranked for the first time starts in its `find_work` order. Without
+`project`, `find_work` still goes by priority across all projects, and uses the
+ranking only between one project's tickets of the same priority.
 
 **Parents are umbrellas.** Once a ticket has sub-items (canceled ones don't
 count), its work is in them: `find_work` lists the sub-items instead of the
@@ -307,6 +327,8 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.10.0**: a project can order its tickets by rank instead of priority.
+  `find_work` follows the ranking, and `rank_item` changes it (section 5).
 - **1.9.0**: manual tasks. Record a step only the owner can do as its own
   ticket with `owner: true`, linked to the ticket that needs it (section 5).
 - **1.7.0**: parents are umbrellas. `find_work` skips a ticket whose work is

@@ -147,6 +147,13 @@ export function describeActivity(
           <Note value={data.note} />
         </>
       );
+    case "ranked":
+      return (
+        <>
+          ranked it {data.before ? "above" : "below"}{" "}
+          <KeyLink value={data.before ?? data.after} />
+        </>
+      );
     case "held":
       return (
         <>

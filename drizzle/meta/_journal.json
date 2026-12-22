@@ -57,6 +57,13 @@
       "when": 1797963226981,
       "tag": "0007_owner_items",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797964402118,
+      "tag": "0008_project_ranking",
+      "breakpoints": true
     }
   ]
 }

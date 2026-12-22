@@ -29,7 +29,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
-import type { ItemStatus } from "@/lib/enums";
+import type { ItemStatus, ProjectOrdering } from "@/lib/enums";
 import type { AttachmentSettings } from "@/lib/uploads";
 
 type Result = {
@@ -38,7 +38,7 @@ type Result = {
   status: ItemStatus;
   held: string | null;
 };
-type Project = { key: string; name: string };
+type Project = { key: string; name: string; ordering: ProjectOrdering };
 
 export function CommandPalette({
   projects,

@@ -8,6 +8,7 @@ export type ActivityKind =
   | "updated"
   | "labels_changed"
   | "moved"
+  | "ranked"
   | "held"
   | "hold_lifted"
   | "claimed"

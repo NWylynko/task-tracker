@@ -15,6 +15,7 @@ import { attachmentSettings } from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
 import { allowedMoves } from "@/server/domain/pipeline";
 import {
+  getProject,
   listLabels,
   listProjects,
   projectBoard,
@@ -48,13 +49,16 @@ async function Board({
   const tx = db();
   let board;
   try {
+    const ranked = (await getProject(tx, key)).ordering === "rank";
     board = await projectBoard(
       tx,
       key,
       {
+        // A ranked project shows no priorities, so it can't filter by them.
+        priority:
+          !ranked && filters.priority.length ? filters.priority : undefined,
         query: filters.q || undefined,
         type: filters.type.length ? filters.type : undefined,
-        priority: filters.priority.length ? filters.priority : undefined,
         labels: filters.label.length ? filters.label : undefined,
         claimed:
           filters.claim === null ? undefined : filters.claim === "claimed",
@@ -121,9 +125,10 @@ async function Board({
           ) : null}
         </div>
         <CreateItemDialog
-          projects={projects.map(({ key: projectKey, name }) => ({
+          projects={projects.map(({ key: projectKey, name, ordering }) => ({
             key: projectKey,
             name,
+            ordering,
           }))}
           attachmentSettings={attachmentSettings()}
           defaultProject={board.project.key}
@@ -137,11 +142,12 @@ async function Board({
       <FilterBar
         labels={labels.map(({ name, color }) => ({ name, color }))}
         ownerName={owner.name}
+        ranked={board.order !== null}
       />
       {total === 0 &&
       (filters.q ||
         filters.type.length ||
-        filters.priority.length ||
+        (board.order === null && filters.priority.length) ||
         filters.label.length ||
         filters.for) ? (
         <p className="px-4 py-6 text-sm text-muted-foreground">
@@ -150,6 +156,7 @@ async function Board({
       ) : null}
       <StageBoard
         showAllHref={`?${showAll.toString()}`}
+        order={board.order}
         groups={board.groups.map((group) => ({
           status: group.status,
           meaning: group.meaning,

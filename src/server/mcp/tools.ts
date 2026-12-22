@@ -44,6 +44,8 @@ import {
   releaseItemInput,
   removeLinkInput,
   repoSchema,
+  orderingSchema,
+  rankItemInput,
   triageItemInput,
   updateItemInput,
   withdrawQuestionInput,
@@ -76,6 +78,8 @@ import {
   withdrawQuestion,
 } from "@/server/domain/questions";
 import { addLink, removeLink } from "@/server/domain/links";
+import { stageLabel } from "@/server/domain/pipeline";
+import { rankItem } from "@/server/domain/ranking";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { claimInsteadNote, finishNote } from "@/server/domain/umbrella";
 import { getStack, getStackInput, recordWork } from "@/server/domain/work";
@@ -181,6 +185,7 @@ export const TOOL_NAMES = [
   "claim_item",
   "release_item",
   "move_item",
+  "rank_item",
   "hold_item",
   "lift_hold",
   "record_work",
@@ -423,7 +428,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Find work",
       description:
-        "Tickets ready to pick up: in todo, unclaimed, not the owner's to do by hand, not held, no open questions, not blocked by an unfinished `blocks` relation and without sub-items (their work is in the sub-items, which are listed themselves). Highest priority first, then oldest. Claim one with claim_item before starting.",
+        "Tickets ready to pick up: in todo, unclaimed, not the owner's to do by hand, not held, no open questions, not blocked by an unfinished `blocks` relation and without sub-items (their work is in the sub-items, which are listed themselves). Highest priority first, then oldest; with project set to one that orders by rank, in exactly that order. Claim one with claim_item before starting.",
       input: z.object({
         project: projectKeySchema.optional(),
         limit: z.number().int().min(1).max(50).optional(),
@@ -971,6 +976,27 @@ export function registerTools(server: McpServer, connection: Connection) {
   );
 
   tool(
+    "rank_item",
+    {
+      title: "Rank an item",
+      description:
+        "Put a ticket right above (before) or right below (after) another one, in a project that orders its tickets by rank. Use it to pass on the owner's order. The ranking spans all stages, so a ticket keeps its place when it moves. Works on tickets other agents have claimed.",
+      input: withAgent(rankItemInput),
+      output: itemStateOut.extend({ changed: z.boolean() }),
+      annotations: UPSERT,
+    },
+    async (args) => {
+      const actor = actorFor(args.agent);
+      const result = await rankItem(actor, args);
+      const { detail, item } = await stateAfter(result.key, actor);
+      return {
+        text: `${result.changed ? "Ranked" : "No change to"} ${result.key}${detail.rank === null ? "" : `: number ${String(detail.rank)} in ${stageLabel(detail.status)}`}.`,
+        data: { ...item, changed: result.changed },
+      };
+    },
+  );
+
+  tool(
     "hold_item",
     {
       title: "Park or cancel",
@@ -1234,13 +1260,14 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Create or update a project",
       description:
-        "Create a project (key, name, optional description and repos) or update one (name, description, repos, archived). Project keys are 2–10 letters or digits and can't change.",
+        "Create a project (key, name, optional description and repos) or update one (name, description, repos, ordering, archived). ordering: rank gives the project one strict order (see rank_item) instead of priorities; switch it only when the owner asks. Priorities are kept for switching back. Project keys are 2–10 letters or digits and can't change.",
       input: z.object({
         action: z.enum(["create", "update"]),
         key: projectKeySchema,
         name: z.string().trim().min(1).max(100).optional(),
         description: markdownSchema.optional(),
         repos: z.array(repoSchema).max(20).optional(),
+        ordering: orderingSchema.optional(),
         archived: z
           .boolean()
           .optional()
@@ -1251,6 +1278,7 @@ export function registerTools(server: McpServer, connection: Connection) {
         name: z.string(),
         description: z.string(),
         repos: z.array(z.string()),
+        ordering: orderingSchema,
         archived: z.boolean(),
       }),
       annotations: UPSERT,
@@ -1270,6 +1298,7 @@ export function registerTools(server: McpServer, connection: Connection) {
           name: project.name,
           description: project.description,
           repos: project.repos,
+          ordering: project.ordering,
           archived: project.archivedAt !== null,
         },
       };
