@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ItemRow } from "@/components/board/item-row";
+import { ItemList } from "@/components/item-list";
 import { OpenQuestion } from "@/components/item/questions";
 import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
@@ -80,11 +81,11 @@ async function InboxProjects() {
           {group.items.length}
         </span>
       </h2>
-      <ul>
+      <ItemList>
         {group.items.map((item) => (
           <InboxEntry key={item.id} item={item} />
         ))}
-      </ul>
+      </ItemList>
     </section>
   ));
 }

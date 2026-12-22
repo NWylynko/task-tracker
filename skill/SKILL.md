@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.10.0
+version: 1.11.0
 ---
 
 # Working in the task tracker
@@ -340,7 +340,7 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
-- **1.10.0**: `waiting_on_owner` lists every open question and every ticket in
+- **1.11.0**: `waiting_on_owner` lists every open question and every ticket in
   `in_review` across projects (section 4).
 - **1.9.0**: manual tasks. Record a step only the owner can do as its own
   ticket with `owner: true`, linked to the ticket that needs it (section 5).
