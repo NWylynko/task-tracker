@@ -473,7 +473,9 @@ function DraggableRow({
           "shadow-[inset_0_-2px_0_var(--primary)]",
       )}
       onClickCapture={(event) => {
-        if (Date.now() - lastDropAt < 250) {
+        // Clicks in the row's menu reach here too, through its portal.
+        const inRow = event.currentTarget.contains(event.target as Node);
+        if (inRow && Date.now() - lastDropAt < 250) {
           event.preventDefault();
           event.stopPropagation();
         }
