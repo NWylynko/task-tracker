@@ -74,7 +74,8 @@ async function send(input: string, init: RequestInit): Promise<unknown> {
 export async function uploadFile(
   file: File,
   options: {
-    itemKey: string;
+    /** Null while creating an item: createItem attaches the upload. */
+    itemKey: string | null;
     signal?: AbortSignal;
     onProgress?: (fraction: number) => void;
   },
@@ -83,7 +84,7 @@ export async function uploadFile(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      key: options.itemKey,
+      ...(options.itemKey === null ? {} : { key: options.itemKey }),
       filename: file.name || "pasted",
       contentType: file.type,
       size: file.size,

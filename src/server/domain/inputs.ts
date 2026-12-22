@@ -116,6 +116,14 @@ export const createItemInput = z.object({
   labels: z.array(labelNameSchema).max(20).optional(),
 });
 
+/**
+ * What the web app's create dialog sends: also the ids of files uploaded in
+ * it (see pending-uploads.ts). Not part of the create_item MCP tool.
+ */
+export const createItemWithUploadsInput = createItemInput.extend({
+  uploads: z.array(z.uuid()).max(100).default([]),
+});
+
 export const updateItemInput = z.object({
   key: itemKeySchema,
   title: titleSchema.optional(),

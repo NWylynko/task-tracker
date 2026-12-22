@@ -763,7 +763,11 @@ export function attachmentMarkdown(
     : `[${label}](${attachment.url})`;
 }
 
-export function toAttachmentOut(attachment: AttachmentView & { key: string }) {
+export function toAttachmentOut(
+  attachment: AttachmentView & { key: string | null },
+) {
+  // Only the owner's create dialog uploads without an item.
+  if (attachment.key === null) throw new Error("the attachment has no item");
   return {
     id: attachment.id,
     key: attachment.key,

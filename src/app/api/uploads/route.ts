@@ -3,7 +3,8 @@ import { ownerRoute } from "@/server/storage/upload-route";
 import { startUpload } from "@/server/storage/upload-sessions";
 
 /**
- * Starts an attachment upload: JSON `{ key, filename, contentType, size }`.
+ * Starts an attachment upload: JSON `{ key, filename, contentType, size }`,
+ * without `key` when the item doesn't exist yet (the create dialog).
  * Returns `{ uploadId, chunkSize }`; the bytes follow with
  * PUT /api/uploads/<uploadId>. Behind Cloudflare Access (not a public path).
  */
