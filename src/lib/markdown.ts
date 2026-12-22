@@ -19,7 +19,7 @@ export function remarkItemKeys() {
           }),
         ],
       ],
-      { ignore: ["link", "linkReference"] },
+      { ignore: ["link", "linkReference", "sectionSummary"] },
     );
   };
 }

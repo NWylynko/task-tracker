@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Providers } from "@/components/providers";
+import { MANIFEST_PATH } from "@/lib/brand";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -34,6 +35,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <body className="min-h-full">
+        {/* React moves it into <head>. The credentials get it through
+            Cloudflare Access. */}
+        <link
+          rel="manifest"
+          href={MANIFEST_PATH}
+          crossOrigin="use-credentials"
+        />
         <Providers>{children}</Providers>
       </body>
     </html>

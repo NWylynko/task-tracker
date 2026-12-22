@@ -18,6 +18,7 @@ export async function createProject(raw: unknown): Promise<ProjectRow> {
         description: input.description ?? "",
         repos: input.repos ?? [],
         ...(input.ordering ? { ordering: input.ordering } : {}),
+        website: input.website ?? null,
       })
       .onConflictDoNothing()
       .returning();
@@ -57,6 +58,7 @@ export async function updateProject(raw: unknown): Promise<ProjectRow> {
           : {}),
         ...(input.repos !== undefined ? { repos: input.repos } : {}),
         ...(input.ordering !== undefined ? { ordering: input.ordering } : {}),
+        ...(input.website !== undefined ? { website: input.website } : {}),
         ...(input.archived !== undefined
           ? { archivedAt: input.archived ? new Date() : null }
           : {}),

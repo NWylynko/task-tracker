@@ -33,6 +33,7 @@ type Project = {
   description: string;
   repos: string[];
   ordering: ProjectOrdering;
+  website: string | null;
   archived: boolean;
 };
 
@@ -41,6 +42,7 @@ export function ProjectSettings({ project }: { project: Project }) {
   const [description, setDescription] = useState(project.description);
   const [repos, setRepos] = useState(project.repos.join(", "));
   const [ordering, setOrdering] = useState(project.ordering);
+  const [website, setWebsite] = useState(project.website ?? "");
   const { pending, run } = useAction();
   const parsedRepos = repos
     .split(/[\s,]+/)
@@ -50,7 +52,8 @@ export function ProjectSettings({ project }: { project: Project }) {
     name !== project.name ||
     description !== project.description ||
     ordering !== project.ordering ||
-    parsedRepos.join(",") !== project.repos.join(",");
+    parsedRepos.join(",") !== project.repos.join(",") ||
+    website.trim() !== (project.website ?? "");
 
   return (
     <form
@@ -66,6 +69,7 @@ export function ProjectSettings({ project }: { project: Project }) {
               description,
               repos: parsedRepos,
               ...(ordering !== project.ordering ? { ordering } : {}),
+              website: website.trim() || null,
             }),
           {
             success: `Saved ${project.key}`,
@@ -161,6 +165,22 @@ export function ProjectSettings({ project }: { project: Project }) {
             {ordering === "rank"
               ? "One strict order, which you set by dragging tickets. Priorities are hidden but kept."
               : "Urgent tickets first, then high, medium and low."}
+          </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${project.key}-website`}>Website</FieldLabel>
+          <Input
+            id={`${project.key}-website`}
+            type="url"
+            value={website}
+            onChange={(event) => {
+              setWebsite(event.target.value);
+            }}
+            placeholder="https://example.com"
+          />
+          <FieldDescription>
+            Linked from the project&apos;s card and header. Leave empty for
+            none.
           </FieldDescription>
         </Field>
         <Field>
