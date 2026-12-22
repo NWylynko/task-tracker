@@ -62,7 +62,7 @@ original report stays in the history. Aim for:
   commands) last, in a collapsible section. It is folded on the page, and you
   still get the full text from `get_item`. It works in comments too:
 
-  ```md
+  ```text
   >>> Agent notes
   - The worker is in `src/worker.ts`.
   >>>
