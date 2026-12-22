@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.6.0
+version: 1.7.0
 ---
 
 # Working in the task tracker
@@ -115,8 +115,15 @@ records that you relayed it.
   edits and new branches or PRs stay with the claimant.
 
 To find work, use `find_work`: tickets in `todo` that are unclaimed, not held,
-without open questions and not blocked by unfinished `blocks` relations,
-sorted by priority then age.
+without open questions, not blocked by unfinished `blocks` relations and
+without sub-items, sorted by priority then age.
+
+**Parents are umbrellas.** Once a ticket has sub-items (canceled ones don't
+count), its work is in them: `find_work` lists the sub-items instead of the
+parent, and `claim_item` on the parent returns a `note` naming the ones to
+claim. Nothing moves a parent automatically. The agent that finishes the last
+sub-item moves the parent to `live` once every sub-item is live or canceled;
+`move_item` returns a `note` when that is due.
 
 A blocker stops blocking once it is done: `live`, canceled, **or merged**,
 meaning it is in `in_review` or later and every work record on it is
@@ -277,6 +284,9 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.7.0**: parents are umbrellas. `find_work` skips a ticket whose work is
+  in sub-items, and whoever finishes the last sub-item moves the parent to
+  `live` (section 5).
 - **1.6.0**: see attachments over MCP. `get_item` lists them, and
   `get_attachment` returns an image for you to look at (section 9).
 - **1.5.0**: a merged blocker no longer blocks. Once it is in `in_review`

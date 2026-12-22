@@ -46,6 +46,7 @@ import { attachmentLimits, listAttachments } from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
 import { isItemKey } from "@/server/domain/keys";
 import { getItemDetail, listLabels } from "@/server/domain/queries";
+import { readyToFinish } from "@/server/domain/umbrella";
 import { objectStore } from "@/server/storage/object-store";
 
 export async function generateMetadata({
@@ -323,6 +324,12 @@ async function Item({
                   <ItemRow key={child.id} item={child} showStatus />
                 ))}
               </ul>
+            ) : null}
+            {readyToFinish(item) ? (
+              <p className="text-sm text-muted-foreground">
+                Every sub-item is live or canceled, so this ticket may be ready
+                to move to Live.
+              </p>
             ) : null}
           </Section>
 
