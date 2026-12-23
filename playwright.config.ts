@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 import { DEV_S3 } from "./tests/support/s3";
 import {
@@ -22,8 +23,11 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  // Half the cores locally: the app, Postgres and S3 need the rest (TT-30).
-  workers: process.env.CI ? 2 : "50%",
+  // Half the CPUs locally, as the app needs the rest. Unlike "50%", which counts the
+  // host's cores, availableParallelism() respects a container's CPU limit (TT-30).
+  workers: process.env.CI
+    ? 2
+    : Math.max(1, Math.floor(availableParallelism() / 2)),
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   timeout: process.env.CI ? 60_000 : 30_000,
   expect: { timeout: 10_000 },
