@@ -1,6 +1,11 @@
 import postgres from "postgres";
 import { describe, expect, it } from "vitest";
-import { createItem, triageItem, updateItem } from "@/server/domain/items";
+import {
+  createItem,
+  holdItem,
+  triageItem,
+  updateItem,
+} from "@/server/domain/items";
 import { createProject, updateProject } from "@/server/domain/projects";
 import { rankItem } from "@/server/domain/ranking";
 import { linkItems } from "@/server/domain/relations";
@@ -165,6 +170,34 @@ describe("two calls at the same time", () => {
     expect([...links]).toEqual([
       { from: 1, to: 2 },
       { from: 2, to: 3 },
+    ]);
+  });
+
+  it("can't cancel two tickets as duplicates of each other (TT-50)", async () => {
+    const [one, two] = await tickets("DUP");
+    const cancel = (key: string, duplicateOf: string) =>
+      holdItem(owner, { key, kind: "canceled", reason: "Same", duplicateOf });
+
+    const result = await together(
+      lockTicket(one),
+      () => cancel(one, two),
+      () => cancel(two, one),
+    );
+
+    await outcome(result.one);
+    await expectRefusal(
+      outcome(result.two),
+      "conflict",
+      /DUP-1 is already canceled as a duplicate of DUP-2/,
+    );
+    const holds = await database.sql`
+      select item.number, item.hold_kind as hold from items item
+      join projects project on project.id = item.project_id
+      where project.key = 'DUP' order by item.number`;
+    expect([...holds]).toEqual([
+      { number: 1, hold: "canceled" },
+      { number: 2, hold: null },
+      { number: 3, hold: null },
     ]);
   });
 

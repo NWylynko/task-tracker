@@ -362,6 +362,77 @@ describe("holds", () => {
     await liftHold(owner, { key: copy });
     expect((await detail(copy)).status).toBe("triaged");
   });
+
+  describe("duplicates can't all be canceled (TT-50)", () => {
+    const cancel = (key: string, duplicateOf: string) =>
+      holdItem(agent("triager"), {
+        key,
+        kind: "canceled",
+        reason: "Duplicate",
+        duplicateOf,
+      });
+    const three = async () => {
+      const key = await project();
+      return [await item(key), await item(key), await item(key)] as const;
+    };
+
+    it("refuses a duplicate of its own duplicate, and changes nothing", async () => {
+      const [one, two] = await three();
+      await cancel(one, two);
+      await expectRefusal(
+        cancel(two, one),
+        "conflict",
+        new RegExp(
+          `${one} is already canceled as a duplicate of ${two}, so ${two} is the one to keep`,
+        ),
+      );
+      const kept = await detail(two);
+      expect(kept.hold).toBeNull();
+      expect(kept.relations).toHaveLength(1);
+    });
+
+    it("refuses it through other tickets, and names them", async () => {
+      const [one, two, last] = await three();
+      await cancel(one, two);
+      await cancel(two, last);
+      await expectRefusal(
+        cancel(last, one),
+        "conflict",
+        new RegExp(
+          `${one} → ${two} → ${last}\\), so ${last} is the one to keep`,
+        ),
+      );
+      expect((await detail(last)).hold).toBeNull();
+    });
+
+    it("counts only tickets that are canceled now", async () => {
+      const [one, two, last] = await three();
+      await cancel(one, two);
+      await cancel(two, last);
+      // Open again, so it can be the one to keep; its old link stays.
+      await liftHold(owner, { key: two });
+      await cancel(last, one);
+      await expectRefusal(cancel(two, last), "conflict", /the one to keep/);
+
+      // A parked ticket comes back, and a link alone cancels nothing.
+      const [parked, linked, other] = await three();
+      await linkItems(owner, { from: parked, to: other, kind: "duplicate" });
+      await linkItems(owner, { from: linked, to: other, kind: "duplicate" });
+      await holdItem(owner, { key: parked, kind: "parked", reason: "Later" });
+      await cancel(other, parked);
+      await liftHold(owner, { key: other });
+      await cancel(other, linked);
+      expect((await detail(other)).hold?.kind).toBe("canceled");
+    });
+
+    it("accepts a duplicate of a canceled ticket that leads elsewhere", async () => {
+      const [one, two, last] = await three();
+      await cancel(one, last);
+      await cancel(two, one);
+      expect((await detail(two)).hold?.kind).toBe("canceled");
+      expect((await detail(last)).hold).toBeNull();
+    });
+  });
 });
 
 describe("claims", () => {

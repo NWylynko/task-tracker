@@ -1,4 +1,5 @@
 import { and, eq, inArray, or } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Executor } from "@/server/db/client";
 import {
   itemRelations,
@@ -23,10 +24,64 @@ function orient(kind: RelationKind, fromId: string, toId: string) {
 type ItemNode = { id: string; key: string };
 
 /**
+ * The keys along stored links of this kind, from one ticket to another, or
+ * null when they don't lead there. Takes one step further per query and looks
+ * at each ticket once, so a loop that is already stored can't keep it going.
+ * With `canceledOnly`, it only follows links from tickets canceled now.
+ */
+async function linkPath(
+  tx: Executor,
+  kind: RelationKind,
+  start: ItemNode,
+  end: ItemNode,
+  { canceledOnly = false } = {},
+): Promise<string[] | null> {
+  const source = alias(items, "source");
+  /** Each ticket reached, with the one before it on the way there. */
+  const reached = new Map<string, { key: string; previous: string | null }>([
+    [start.id, { key: start.key, previous: null }],
+  ]);
+  let step = [start.id];
+  while (step.length > 0 && !reached.has(end.id)) {
+    const links = await tx
+      .select({
+        id: items.id,
+        number: items.number,
+        projectKey: projects.key,
+        previous: itemRelations.fromItemId,
+      })
+      .from(itemRelations)
+      .innerJoin(source, eq(source.id, itemRelations.fromItemId))
+      .innerJoin(items, eq(items.id, itemRelations.toItemId))
+      .innerJoin(projects, eq(projects.id, items.projectId))
+      .where(
+        and(
+          inArray(itemRelations.fromItemId, step),
+          eq(itemRelations.kind, kind),
+          canceledOnly ? eq(source.holdKind, "canceled") : undefined,
+        ),
+      );
+    step = [];
+    for (const { id, number, projectKey, previous } of links) {
+      if (reached.has(id)) continue;
+      reached.set(id, { key: itemKeyOf(projectKey, number), previous });
+      step.push(id);
+    }
+  }
+  if (!reached.has(end.id)) return null;
+
+  const path: string[] = [];
+  let node = reached.get(end.id);
+  while (node) {
+    path.unshift(node.key);
+    node = node.previous ? reached.get(node.previous) : undefined;
+  }
+  return path;
+}
+
+/**
  * TT-49: refuses a `blocks` link that would close a loop, where every ticket
- * waits for another one. Follows the stored links from `to`, one step further
- * per query, looking for `from`. It looks at each ticket once, so a loop that
- * is already stored can't keep it going.
+ * waits for another one.
  *
  * Every link counts, also from a blocker that is live, merged or canceled:
  * stages go backwards and cancels are lifted without checking links again, so
@@ -37,43 +92,8 @@ async function assertNoBlockingLoop(
   from: ItemNode,
   to: ItemNode,
 ) {
-  /** Each ticket reached, with the one that blocks it on the way there. */
-  const reached = new Map<string, { key: string; blockedBy: string | null }>([
-    [to.id, { key: to.key, blockedBy: null }],
-  ]);
-  let step = [to.id];
-  while (step.length > 0 && !reached.has(from.id)) {
-    const links = await tx
-      .select({
-        id: items.id,
-        number: items.number,
-        projectKey: projects.key,
-        blockedBy: itemRelations.fromItemId,
-      })
-      .from(itemRelations)
-      .innerJoin(items, eq(items.id, itemRelations.toItemId))
-      .innerJoin(projects, eq(projects.id, items.projectId))
-      .where(
-        and(
-          inArray(itemRelations.fromItemId, step),
-          eq(itemRelations.kind, "blocks"),
-        ),
-      );
-    step = [];
-    for (const { id, number, projectKey, blockedBy } of links) {
-      if (reached.has(id)) continue;
-      reached.set(id, { key: itemKeyOf(projectKey, number), blockedBy });
-      step.push(id);
-    }
-  }
-  if (!reached.has(from.id)) return;
-
-  const path: string[] = [];
-  let node = reached.get(from.id);
-  while (node) {
-    path.unshift(node.key);
-    node = node.blockedBy ? reached.get(node.blockedBy) : undefined;
-  }
+  const path = await linkPath(tx, "blocks", to, from);
+  if (!path) return;
   throw new DomainError(
     "conflict",
     path.length === 2
@@ -81,6 +101,33 @@ async function assertNoBlockingLoop(
       : `${from.key} can't block ${to.key}: that would close a loop, because these already block each other in turn: ${path.join(" → ")}.`,
     {
       hint: "Links of live and canceled tickets count too. If one of these links is wrong, remove it with unlink_items first.",
+    },
+  );
+}
+
+/**
+ * TT-50: refuses to cancel a ticket as a duplicate of one that is itself
+ * canceled as a duplicate of it, directly or through other tickets: all of
+ * them would be canceled and the work lost.
+ *
+ * Only tickets canceled now count, because a lifted cancel puts a ticket back
+ * on the boards (its `duplicate` link stays). Call it under `lockLinks`.
+ */
+export async function assertNotDuplicateOfItself(
+  tx: Executor,
+  item: ItemNode,
+  target: ItemNode,
+) {
+  const path = await linkPath(tx, "duplicate", target, item, {
+    canceledOnly: true,
+  });
+  if (!path) return;
+  const through = path.length === 2 ? "" : ` (${path.join(" → ")})`;
+  throw new DomainError(
+    "conflict",
+    `${target.key} is already canceled as a duplicate of ${item.key}${through}, so ${item.key} is the one to keep: canceling it too would lose the work.`,
+    {
+      hint: `Leave ${item.key} as it is. To keep ${target.key} instead, lift its cancel with lift_hold first, then cancel ${item.key}.`,
     },
   );
 }
