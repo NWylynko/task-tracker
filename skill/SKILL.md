@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.11.0
+version: 1.12.0
 ---
 
 # Working in the task tracker
@@ -185,6 +185,11 @@ blocks can start from the default branch without waiting for a deploy. An
 open or closed-without-merge record keeps it blocking. `get_item`'s
 `blockedBy` uses the same rule.
 
+`link_items` refuses a `blocks` link that would close a loop, however long
+(A blocks B, B blocks C, C blocks A), and names the tickets in it. Links of
+done blockers count here, because a ticket can move back or have its cancel
+lifted. If one of the links is wrong, remove it with `unlink_items`.
+
 **Manual tasks are the owner's.** Some steps only the owner can do: anything
 that needs their accounts, their money, a secret's value or a physical
 action, like setting an environment variable in a dashboard. Never leave such
@@ -361,6 +366,8 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.12.0**: `link_items` refuses a `blocks` link that would close a loop of
+  any length, not only two tickets blocking each other (section 5).
 - **1.11.0**: `waiting_on_owner` lists every open question and every ticket in
   `in_review` across projects (section 4).
 - **1.10.0**: a project can order its tickets by rank instead of priority.

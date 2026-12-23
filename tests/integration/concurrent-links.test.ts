@@ -139,6 +139,35 @@ describe("two calls at the same time", () => {
     expect([...links]).toEqual([{ from: 1, to: 2 }]);
   });
 
+  it("can't make three tickets block each other in a loop (TT-49)", async () => {
+    const [one, two, three] = await tickets("LOOP");
+    await linkItems(owner, { from: one, to: two, kind: "blocks" });
+
+    const result = await together(
+      lockTicket(three),
+      () => linkItems(owner, { from: two, to: three, kind: "blocks" }),
+      () => linkItems(owner, { from: three, to: one, kind: "blocks" }),
+    );
+
+    await outcome(result.one);
+    await expectRefusal(
+      outcome(result.two),
+      "conflict",
+      /LOOP-1 → LOOP-2 → LOOP-3/,
+    );
+    const links = await database.sql`
+      select source.number as from, target.number as to
+      from item_relations relation
+      join items source on source.id = relation.from_item_id
+      join items target on target.id = relation.to_item_id
+      join projects project on project.id = source.project_id
+      where project.key = 'LOOP' order by source.number`;
+    expect([...links]).toEqual([
+      { from: 1, to: 2 },
+      { from: 2, to: 3 },
+    ]);
+  });
+
   it("can't make a ticket its own ancestor, across three tickets (TT-47)", async () => {
     const [one, two, three] = await tickets("PARENT");
     await updateItem(owner, { key: one, parent: three });
