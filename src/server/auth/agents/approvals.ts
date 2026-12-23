@@ -1,5 +1,6 @@
 import "server-only";
 import { EventEmitter } from "node:events";
+import { generateId } from "@better-auth/core/utils/id";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { serializeSignedCookie } from "better-call";
 import { and, count, eq, gt, lt, sql } from "drizzle-orm";
@@ -9,6 +10,7 @@ import {
   agentApprovals,
   agentConnections,
   authSession,
+  authUser,
   oauthClient,
   type AgentApprovalStatus,
 } from "@/server/db/schema";
@@ -309,19 +311,27 @@ export async function waitForApproval(
 /** The single owner user better-auth's grants belong to. */
 const OWNER_USER_EMAIL = "owner@task-tracker.invalid";
 
+/**
+ * Adds the owner if this is the first sign-in, then reads the row, so
+ * sign-ins at the same moment, in any replica, get the same owner. Not
+ * better-auth's createUser: it fails when the email is already there.
+ */
 async function ownerUserId(): Promise<string> {
-  const context = await agentAuth().$context;
-  const found = await context.internalAdapter.findUserByEmail(OWNER_USER_EMAIL);
-  if (found) return found.user.id;
-  const created = await context.internalAdapter.createUser(
-    {
+  await db()
+    .insert(authUser)
+    .values({
+      id: generateId(),
       email: OWNER_USER_EMAIL,
       name: env().OWNER_NAME,
       emailVerified: true,
-    },
-    { method: "pin-approval" },
-  );
-  return created.id;
+    })
+    .onConflictDoNothing({ target: authUser.email });
+  const [owner] = await db()
+    .select({ id: authUser.id })
+    .from(authUser)
+    .where(eq(authUser.email, OWNER_USER_EMAIL));
+  if (!owner) throw new Error("the owner user is missing after adding it");
+  return owner.id;
 }
 
 /**
