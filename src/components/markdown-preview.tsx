@@ -1,6 +1,6 @@
 "use client";
 
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { markdownComponents } from "@/components/markdown-components";
 import { MarkdownPlain } from "@/components/markdown-plain";
@@ -13,6 +13,13 @@ import {
 import { checkMarkdownSource, rehypeLimits } from "@/lib/markdown-limits";
 
 const previewKind = (_id: string, alt: string) => kindFromName(alt);
+
+const previewComponents: Components = {
+  ...markdownComponents,
+  // Shiki does this on saved text: a block that scrolls sideways has to be
+  // reachable with the keyboard.
+  pre: ({ node: _node, ...props }) => <pre tabIndex={0} {...props} />,
+};
 
 /** Client-side preview while editing (no syntax highlighting). */
 export function MarkdownPreview({ source }: { source: string }) {
@@ -35,7 +42,7 @@ function render(source: string) {
         [remarkAttachments, { kindOf: previewKind }],
       ],
       rehypePlugins: [rehypeLimits],
-      components: markdownComponents,
+      components: previewComponents,
     });
   } catch {
     return <MarkdownPlain source={source} />;

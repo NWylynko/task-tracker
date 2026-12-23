@@ -107,7 +107,7 @@ async function seedEveryState(browser: Browser, owner: Page): Promise<Seeded> {
     labels: [label],
     status: "todo",
     description:
-      "Deliveries **fail** and never retry.\n\n- [ ] backoff\n- [x] logging\n\n```ts\nconst attempts = 5;\n```\n\n>>> Agent notes\nThe worker is in `src/worker.ts`.\n>>>",
+      "Deliveries **fail** and never retry.\n\n- [ ] backoff\n- [x] logging\n\n```ts\nconst attempts = 5;\n// A parameter, a comment and a line that has to scroll (TT-44).\nexport const backoff = (attempt: number, baseMs: number, maxMs: number) => Math.min(maxMs, baseMs * 2 ** attempt) + Math.round(Math.random() * baseMs);\n```\n\n>>> Agent notes\nThe worker is in `src/worker.ts`.\n>>>",
   });
   const base = await create("Webhook queue", { status: "todo" });
   const questioned = await create("Export a project as CSV", {
@@ -265,25 +265,40 @@ function boxStyle(element: Element) {
   );
 }
 
+// The preview has no syntax colours, but its code blocks look the same
+// otherwise (TT-40).
+const openPreview: Open = async (page, seeded) => {
+  await openItem(page, seeded);
+  const block = page
+    .locator(".markdown pre")
+    .filter({ hasText: "const attempts" });
+  await expect(block).toHaveCount(1);
+  const saved = await block.evaluate(boxStyle);
+  await page.getByRole("button", { name: "Edit description" }).click();
+  await page.getByRole("tab", { name: "Preview" }).first().click();
+  await expect(page.locator(".shiki")).toHaveCount(0);
+  await expect(block).toBeVisible();
+  expect(await block.evaluate(boxStyle)).toEqual(saved);
+};
+
 /** Every screen of the app, and how to get it ready to audit. */
 const SCREENS: Record<string, Open> = {
   home: (page, { name }) => visit(page, "/", name),
   board: openBoard,
   item: openItem,
-  // The preview has no syntax colours, but its code blocks look the same
-  // otherwise (TT-40).
-  "description preview": async (page, seeded) => {
-    await openItem(page, seeded);
-    const block = page
-      .locator(".markdown pre")
-      .filter({ hasText: "const attempts" });
-    await expect(block).toHaveCount(1);
-    const saved = await block.evaluate(boxStyle);
-    await page.getByRole("button", { name: "Edit description" }).click();
-    await page.getByRole("tab", { name: "Preview" }).first().click();
-    await expect(page.locator(".shiki")).toHaveCount(0);
-    await expect(block).toBeVisible();
-    expect(await block.evaluate(boxStyle)).toEqual(saved);
+  "description preview": openPreview,
+  "success message": async (page, { name }) => {
+    await visit(page, "/settings", name);
+    // Unique, so a retry can create it again.
+    const label = uniqueKey("toast-");
+    await page.getByRole("textbox", { name: "New label name" }).fill(label);
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    const toast = page
+      .locator("[data-sonner-toast][data-type=success]")
+      .filter({ hasText: `Created ${label}` });
+    // It stays for as long as the pointer is on it.
+    await toast.hover();
+    await expect(toast).toHaveCSS("opacity", "1");
   },
   "ranked board": (page, { ranked }) =>
     visit(page, `/projects/${ranked.key}`, ranked.name),
@@ -347,6 +362,7 @@ test.describe("WCAG 2.2 AA", () => {
   for (const [name, open] of [
     ["board", openBoard],
     ["item", openItem],
+    ["description preview", openPreview],
   ] as const) {
     test(`${name} on a phone`, async ({ page, seeded }) => {
       await page.emulateMedia({
