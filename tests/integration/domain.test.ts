@@ -1094,6 +1094,82 @@ describe("relations, search and finding work", () => {
     ).toContain(blocked);
   });
 
+  describe("tickets can't block each other in a loop (TT-49)", () => {
+    const blocks = (from: string, to: string) =>
+      linkItems(owner, { from, to, kind: "blocks" });
+
+    async function chain(length: number) {
+      const key = await project();
+      const keys: string[] = [];
+      for (let i = 0; i < length; i += 1) {
+        keys.push(await item(key, { status: "todo" }));
+      }
+      for (const [i, to] of keys.entries()) {
+        const from = keys[i - 1];
+        if (from) await blocks(from, to);
+      }
+      return keys as [string, string, string, ...string[]];
+    }
+
+    it.each([3, 5])("refuses a loop of %i and names it", async (length) => {
+      const keys = await chain(length);
+      const last = keys.at(-1) ?? "";
+      await expectRefusal(
+        blocks(last, keys[0]),
+        "conflict",
+        new RegExp(
+          `${last} can't block ${keys[0]}: .*: ${keys.join(" → ")}\\.`,
+        ),
+      );
+      expect((await detail(keys[0])).blockedBy).toEqual([]);
+    });
+
+    it("accepts links that make no loop, and other kinds that would", async () => {
+      const [one, two, three] = await chain(3);
+      // A shortcut along the chain, and a second way to the same ticket.
+      expect((await blocks(one, three)).created).toBe(true);
+      const [other] = await chain(1);
+      await blocks(one, other);
+      expect((await blocks(other, three)).created).toBe(true);
+      expect(
+        (await detail(three)).blockedBy.map((entry) => entry.key).sort(),
+      ).toEqual([one, two, other].sort());
+
+      for (const kind of ["related", "duplicate"] as const) {
+        const link = await linkItems(owner, { from: three, to: one, kind });
+        expect(link.created).toBe(true);
+      }
+    });
+
+    it("counts blockers that are live or canceled: both can be undone", async () => {
+      const [one, two, three] = await chain(3);
+      await moveItem(owner, { key: one, to: "live" });
+      await holdItem(owner, { key: two, kind: "canceled", reason: "no" });
+      await expectRefusal(blocks(three, one), "conflict", /close a loop/);
+
+      await unlinkItems(owner, { from: two, to: three, kind: "blocks" });
+      expect((await blocks(three, one)).created).toBe(true);
+    });
+
+    it("finishes when a loop is already stored", async () => {
+      const [one, two, three] = await chain(3);
+      await database.sql`
+        insert into item_relations (id, from_item_id, to_item_id, kind)
+        select gen_random_uuid(), back.to_item_id, link.from_item_id, 'blocks'
+        from item_relations link
+        join item_relations back on back.from_item_id = link.to_item_id
+        where link.from_item_id = ${(await detail(one)).id}`;
+      expect((await detail(one)).blockedBy.map((entry) => entry.key)).toEqual([
+        three,
+      ]);
+
+      // Into the loop is fine; out of it and back is one more loop.
+      const [outside] = await chain(1);
+      expect((await blocks(outside, two)).created).toBe(true);
+      await expectRefusal(blocks(three, outside), "conflict", /close a loop/);
+    });
+  });
+
   describe("a parent is an umbrella for its sub-items (TT-15)", () => {
     const ready = async (key: string) =>
       (await findWork(database.db, { project: key })).map((entry) => entry.key);
