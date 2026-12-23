@@ -286,13 +286,21 @@ async function setClaim(
   ctx: MutationContext,
   actor: Actor,
   item: LockedItem,
-  claim: { agent: string; connectionId: string | null } | null,
+  claim: {
+    agent: string;
+    connectionId: string | null;
+    sessionUrl?: string | undefined;
+  } | null,
   data: Record<string, unknown> = {},
 ): Promise<LockedItem> {
+  const claimedAt = claim ? new Date() : null;
+  const sessionUrl = claim?.sessionUrl ?? null;
   const updated = await patchItem(ctx.tx, item, {
     claimedBy: claim?.agent ?? null,
-    claimedAt: claim ? new Date() : null,
+    claimedAt,
     claimConnectionId: claim?.connectionId ?? null,
+    claimSessionUrl: sessionUrl,
+    claimSessionClaimedAt: sessionUrl === null ? null : claimedAt,
   });
   if (claim) {
     await recordActivity(ctx.tx, item.id, actor, "claimed", {
@@ -519,7 +527,14 @@ export async function claimItem(
       item = await setClaim(ctx, actor, item, {
         agent: actor.name,
         connectionId: actorConnectionId(actor),
+        sessionUrl: input.sessionUrl,
       });
+    } else if (input.sessionUrl !== undefined) {
+      item = await patchItem(ctx.tx, item, {
+        claimSessionUrl: input.sessionUrl,
+        claimSessionClaimedAt: item.claimedAt,
+      });
+      itemChanged(ctx, item, "claimed");
     }
     let started = false;
     if (input.start && stageIndex(item.status) < stageIndex("in_progress")) {

@@ -75,6 +75,36 @@ export const linkUrlSchema = z
   .pipe(z.url({ protocol: /^https$/, error: "Links must be https:// URLs." }))
   .describe("An https:// URL outside the tracker (Linear, GitHub, a doc)");
 
+/**
+ * A Claude session's address (TT-54). The owner clicks it, so it is parsed
+ * rather than matched by prefix, and its query string (claude.ai/code reads
+ * a prompt from `?q=`) and fragment are dropped.
+ */
+export const sessionUrlSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .transform((value, ctx) => {
+    const url = URL.canParse(value) ? new URL(value) : null;
+    if (
+      url?.origin !== "https://claude.ai" ||
+      url.username !== "" ||
+      url.password !== "" ||
+      !/^\/code\/[\w-]+$/.test(url.pathname)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "must be a Claude session's address: https://claude.ai/code/ and the session's ID, e.g. https://claude.ai/code/session_... Leave it out if you have none",
+      });
+      return z.NEVER;
+    }
+    return url.origin + url.pathname;
+  })
+  .describe(
+    "Your Claude session's address, https://claude.ai/code/session_..., so the owner can open it from the claim. In Claude Code, use the one it gives you for commits (the Claude-Session line), or build it from $CLAUDE_CODE_REMOTE_SESSION_ID (cloud session; replace a leading cse_ with session_) or $CLAUDE_CODE_BRIDGE_SESSION_ID (Remote Control). Never guess it: leave it out if you have none. Claim your own ticket again to add or change it.",
+  );
+
 /* --------------------------------------------------------------- projects */
 
 export const orderingSchema = z
@@ -219,6 +249,7 @@ export const claimItemInput = z.object({
     .describe(
       "Also move the item to in_progress (when it is in todo or earlier)",
     ),
+  sessionUrl: sessionUrlSchema.optional(),
 });
 
 export const releaseItemInput = z.object({

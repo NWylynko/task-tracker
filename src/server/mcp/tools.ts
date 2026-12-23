@@ -928,7 +928,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Claim an item",
       description:
-        "Claim a ticket under your agent name before you start work on it (one claim per ticket). start: true also moves it to in_progress. The owner's own tickets (owner: true) are refused. Returns the full ticket, with a `note` when its work is in sub-items you should claim instead.",
+        "Claim a ticket under your agent name before you start work on it (one claim per ticket). start: true also moves it to in_progress. Pass sessionUrl if you have a Claude session address, so the owner can open your session from the ticket. The owner's own tickets (owner: true) are refused. Returns the full ticket, with a `note` when its work is in sub-items you should claim instead.",
       input: claimItemInput.extend({
         agent: agentNameSchema.describe(
           "Your agent name, stable for this piece of work (e.g. 'fixer-2'). Required: the claim is held under it.",

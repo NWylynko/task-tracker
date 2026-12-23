@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { addComment, postProgress } from "@/server/domain/comments";
 import {
@@ -38,6 +39,7 @@ import { markLive } from "@/server/domain/ready-to-deploy";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { claimInsteadNote, finishNote } from "@/server/domain/umbrella";
 import { getStack, recordWork } from "@/server/domain/work";
+import { items } from "@/server/db/schema";
 import { agent, expectRefusal, owner } from "../support/actors";
 import { setupTestDatabase } from "../support/db";
 
@@ -1622,6 +1624,138 @@ describe("external links", () => {
       removeLink(agent("bob"), { key: ticket, url: "https://example.com" }),
       "claimed_by_other",
     );
+  });
+});
+
+describe("a claim's session link (TT-54)", () => {
+  const session = "https://claude.ai/code/session_01MadeUpExample";
+  const sessionUrl = async (key: string) =>
+    (await detail(key)).claim?.sessionUrl;
+
+  async function claimedWithSession() {
+    const ticket = await item(await project(), { status: "triaged" });
+    await claimItem(agent("alice"), { key: ticket, sessionUrl: session });
+    expect(await sessionUrl(ticket)).toBe(session);
+    return ticket;
+  }
+
+  it("is added, changed and kept when an agent claims its own ticket again", async () => {
+    const ticket = await item(await project(), { status: "todo" });
+    await claimItem(agent("alice"), { key: ticket });
+    expect(await sessionUrl(ticket)).toBeNull();
+    const { claim: before } = await detail(ticket);
+
+    await claimItem(agent("alice"), { key: ticket, sessionUrl: session });
+    expect(await sessionUrl(ticket)).toBe(session);
+    await claimItem(agent("alice"), { key: ticket, start: true });
+    expect(await sessionUrl(ticket)).toBe(session);
+    await claimItem(agent("alice"), {
+      key: ticket,
+      sessionUrl: `${session}Two?from=cli&m=0#end`,
+    });
+    expect(await sessionUrl(ticket)).toBe(`${session}Two`);
+    expect((await detail(ticket)).claim?.at).toEqual(before?.at);
+
+    // Moves that keep the claim keep the link.
+    await moveItem(agent("alice"), { key: ticket, to: "in_review" });
+    expect(await sessionUrl(ticket)).toBe(`${session}Two`);
+
+    // Another agent can't put its own link on the claim.
+    await expectRefusal(
+      claimItem(agent("bob"), { key: ticket, sessionUrl: session }),
+      "claimed_by_other",
+    );
+    expect(await sessionUrl(ticket)).toBe(`${session}Two`);
+  });
+
+  it("takes only the address of a session on claude.ai", async () => {
+    const ticket = await item(await project(), { status: "todo" });
+    for (const url of [
+      "",
+      "session_01MadeUpExample",
+      "javascript:alert(1)//https://claude.ai/code/session_1",
+      "http://claude.ai/code/session_1",
+      "https://claude.ai",
+      "https://claude.ai/code",
+      "https://claude.ai/code/",
+      "https://claude.ai/code?q=do-something",
+      "https://claude.ai/chat/session_1",
+      "https://claude.ai/code/../chat/session_1",
+      "https://claude.ai/code/%2e%2e/chat",
+      "https://claude.ai/code/..%2fchat",
+      "https://claude.ai/code/session_1/more",
+      "https://claude.ai:8443/code/session_1",
+      "https://user:pass@claude.ai/code/session_1",
+      "https://claude.ai@example.com/code/session_1",
+      "https://claude.ai.example.com/code/session_1",
+      "https://example.com/https://claude.ai/code/session_1",
+      "https://www.claude.ai/code/session_1",
+    ]) {
+      await expectRefusal(
+        claimItem(agent("alice"), { key: ticket, sessionUrl: url }),
+        "invalid",
+        /https:\/\/claude\.ai\/code\//,
+      );
+    }
+    expect((await detail(ticket)).claim).toBeNull();
+  });
+
+  it("goes with the claim, however the claim ends", async () => {
+    const endings: ((key: string) => Promise<unknown>)[] = [
+      (key) => releaseItem(agent("alice"), { key }),
+      (key) => releaseItem(owner, { key }),
+      (key) => releaseItem(agent("bob"), { key, force: true, note: "asked" }),
+      (key) => moveItem(agent("alice"), { key, to: "live" }),
+      (key) =>
+        holdItem(agent("alice"), { key, kind: "parked", reason: "waiting" }),
+      (key) => holdItem(owner, { key, kind: "canceled", reason: "not needed" }),
+      (key) => updateItem(owner, { key, owner: true }),
+      (key) => triageItem(owner, { key, owner: true }),
+    ];
+    for (const end of endings) {
+      const ticket = await claimedWithSession();
+      await end(ticket);
+      expect((await detail(ticket)).claim, end.toString()).toBeNull();
+      const [row] = await database.db
+        .select({ url: items.claimSessionUrl })
+        .from(items)
+        .where(eq(items.id, (await detail(ticket)).id));
+      expect(row?.url, end.toString()).toBeNull();
+    }
+
+    // Claiming by moving starts without one too.
+    const ticket = await claimedWithSession();
+    await releaseItem(agent("alice"), { key: ticket });
+    await moveItem(agent("bob"), { key: ticket, to: "in_progress" });
+    expect((await detail(ticket)).claim).toMatchObject({
+      agent: "bob",
+      sessionUrl: null,
+    });
+  });
+
+  it("isn't left behind by the app version before it, during a rollout", async () => {
+    // That version writes only the columns it knows.
+    const oldVersion = (
+      id: string,
+      claim: { claimedBy: string; claimedAt: Date } | null,
+    ) =>
+      database.db
+        .update(items)
+        .set(claim ?? { claimedBy: null, claimedAt: null })
+        .where(eq(items.id, id));
+
+    const ticket = await claimedWithSession();
+    const { id } = await detail(ticket);
+    await oldVersion(id, null);
+    expect((await detail(ticket)).claim).toBeNull();
+    await oldVersion(id, {
+      claimedBy: "bob",
+      claimedAt: new Date(Date.now() + 1000),
+    });
+    expect((await detail(ticket)).claim).toMatchObject({
+      agent: "bob",
+      sessionUrl: null,
+    });
   });
 });
 

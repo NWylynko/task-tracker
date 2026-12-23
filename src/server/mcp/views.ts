@@ -68,6 +68,10 @@ const claimOut = z
     connectionName: z.string().nullable(),
     lastActiveAt: iso,
     stale: z.boolean().describe("No activity from the agent for a while"),
+    sessionUrl: z
+      .string()
+      .nullable()
+      .describe("The agent's Claude session, if it gave its address"),
   })
   .nullable();
 
@@ -346,6 +350,7 @@ function toClaimOut(claim: ClaimInfo | null) {
       connectionName: claim.connectionName,
       lastActiveAt: claim.lastActiveAt,
       stale: claim.stale,
+      sessionUrl: claim.sessionUrl,
     }
   );
 }
