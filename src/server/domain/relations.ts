@@ -5,7 +5,7 @@ import type { Actor } from "./actor";
 import { DomainError } from "./errors";
 import { linkItemsInput } from "./inputs";
 import { findItemId, touchItem } from "./item-store";
-import { mutation, parseInput } from "./mutation";
+import { lockLinks, mutation, parseInput } from "./mutation";
 
 /** `related` is symmetric: store it once, with the smaller id first. */
 function orient(kind: RelationKind, fromId: string, toId: string) {
@@ -20,6 +20,7 @@ export async function linkItems(
 ): Promise<{ from: string; to: string; kind: RelationKind; created: boolean }> {
   const input = parseInput(linkItemsInput, raw);
   return mutation(async (ctx) => {
+    await lockLinks(ctx.tx);
     const from = await findItemId(ctx.tx, input.from);
     const to = await findItemId(ctx.tx, input.to);
     if (from.id === to.id) {

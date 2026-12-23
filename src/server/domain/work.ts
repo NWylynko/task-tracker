@@ -13,7 +13,7 @@ import type { Actor } from "./actor";
 import { DomainError, notFound } from "./errors";
 import { recordWorkInput, repoSchema } from "./inputs";
 import { assertMayChange, itemKeyOf, lockItem, touchItem } from "./item-store";
-import { mutation, parseInput } from "./mutation";
+import { lockLinks, mutation, parseInput } from "./mutation";
 
 export type WorkRecordRow = typeof workRecords.$inferSelect;
 
@@ -103,6 +103,7 @@ export async function recordWork(
   const input = parseInput(recordWorkInput, raw);
   return mutation(async (ctx) => {
     const { tx } = ctx;
+    if (input.stackedOn) await lockLinks(tx);
     const item = await lockItem(tx, input.key);
 
     const [existing] = await tx
