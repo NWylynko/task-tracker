@@ -198,3 +198,140 @@ test("videos play inline; drop works in the description", async ({ page }) => {
     ),
   ).toEqual([]);
 });
+
+for (const width of [1280, 390]) {
+  test(`a picture goes in at the cursor at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openNewItem(page, "Pictures between the lines");
+    const activity = page.getByRole("region", { name: "Activity" });
+    const box = commentBox(page);
+    const png = (name: string) => ({
+      name,
+      mimeType: "image/png",
+      buffer: Buffer.from(TINY_PNG),
+    });
+    /** Picks files as a person does: the Attach button takes the focus. */
+    const attach = async (...names: string[]) => {
+      const chooser = page.waitForEvent("filechooser");
+      await activity.getByRole("button", { name: "Attach" }).last().click();
+      await (await chooser).setFiles(names.map(png));
+    };
+    const transfer = (name: string) =>
+      page.evaluateHandle(
+        (file) => {
+          const data = new DataTransfer();
+          data.items.add(
+            new File([new Uint8Array(file.bytes)], file.name, {
+              type: "image/png",
+            }),
+          );
+          return data;
+        },
+        { name, bytes: Array.from(TINY_PNG) },
+      );
+    /** The text with each stored picture shortened to [its name]. */
+    const expectText = (textbox: typeof box, text: string) =>
+      expect
+        .poll(async () =>
+          (await textbox.inputValue()).replace(
+            /!\[([^\]]*)\]\(\/attachments\/[0-9a-f-]{36}\)/g,
+            "[$1]",
+          ),
+        )
+        .toBe(text);
+
+    /** Keeps the files' bytes back, so uploads stay in flight. */
+    const holdUploads = async () => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route("**/api/uploads/*", async (route) => {
+        if (route.request().method() === "PUT") await held;
+        await route.fallback();
+      });
+      return release;
+    };
+
+    // Never focused: the end.
+    await attach("first.png");
+    await expectText(box, "[first.png]\n");
+
+    // Picked, two at once, with the cursor between two lines.
+    await box.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("one\ntwo");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    await attach("a.png", "b.png");
+    await expectText(box, "one\n[a.png]\n[b.png]\ntwo");
+
+    // Pasted after a look at the preview, coming back by keyboard.
+    await box.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("one\ntwo");
+    await activity.getByRole("tab", { name: "Preview" }).last().click();
+    await activity.getByRole("tab", { name: "Write" }).last().click();
+    await box.focus();
+    await box.evaluate(
+      (textarea, data) => {
+        textarea.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
+        );
+      },
+      await transfer("pasted.png"),
+    );
+    await expectText(box, "one\ntwo\n[pasted.png]\n");
+
+    // Dropped; what is typed during the upload stays where it was typed.
+    let release = await holdUploads();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("one\ntwo");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    const dataTransfer = await transfer("dropped.png");
+    await box.dispatchEvent("dragover", { dataTransfer });
+    await box.dispatchEvent("drop", { dataTransfer });
+    await expect(box).toHaveValue(/Uploading dropped\.png/);
+    await page.keyboard.type("mid");
+    release();
+    await expectText(box, "one\n[dropped.png]\nmidtwo");
+    await page.keyboard.type("dle ");
+    await expectText(box, "one\n[dropped.png]\nmiddle two");
+
+    // The cursor right behind a picture stays there when its upload finishes.
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Delete");
+    release = await holdUploads();
+    await attach("last.png");
+    await box.focus();
+    await page.keyboard.press("ArrowLeft");
+    release();
+    await expectText(box, "[last.png]\n");
+    await page.keyboard.type(" caption");
+    await expectText(box, "[last.png] caption\n");
+
+    // Emptying the box after a picture leaves it empty.
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Delete");
+    await expect(box).toHaveValue("");
+    await expect(
+      page.getByRole("button", { name: "Comment", exact: true }),
+    ).toBeDisabled();
+
+    // Editing a comment starts at its end, so a picture doesn't go above it.
+    await page.keyboard.type("Posted text");
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
+    const comment = page.getByTestId("comment");
+    await comment.getByRole("button", { name: "Comment actions" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    const edit = page.getByRole("textbox", { name: "Edit comment" });
+    await expect(edit).toBeFocused();
+    const chooser = page.waitForEvent("filechooser");
+    await comment.getByRole("button", { name: "Attach" }).click();
+    await (await chooser).setFiles([png("edited.png")]);
+    await expectText(edit, "Posted text\n[edited.png]\n");
+  });
+}

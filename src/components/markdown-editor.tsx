@@ -57,7 +57,6 @@ export function MarkdownEditor({
   const picker = useRef<HTMLInputElement>(null);
   const uploads = useAttachmentUploads({
     enabled: attachments,
-    value,
     onChange,
     textarea,
     onUploadingChange,
@@ -102,7 +101,12 @@ export function MarkdownEditor({
           </>
         ) : null}
       </div>
-      <TabsContent value="write">
+      {/* Stays mounted behind the preview, so the cursor keeps its place. */}
+      <TabsContent
+        value="write"
+        forceMount
+        className="data-[state=inactive]:hidden"
+      >
         <label htmlFor={id} className="sr-only">
           {label}
         </label>

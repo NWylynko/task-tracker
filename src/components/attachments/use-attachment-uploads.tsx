@@ -63,14 +63,12 @@ function markdownFor(attachment: { filename: string; url: string }) {
  */
 export function useAttachmentUploads({
   enabled,
-  value,
   onChange,
   textarea,
   onUploadingChange,
   onUploaded,
 }: {
   enabled: boolean;
-  value: string;
   onChange: (value: string) => void;
   textarea: RefObject<HTMLTextAreaElement | null>;
   onUploadingChange?: (uploading: boolean) => void;
@@ -78,16 +76,18 @@ export function useAttachmentUploads({
 }) {
   const target = useContext(AttachmentContext);
   const active = enabled && target !== null && target.settings.enabled;
-  const latest = useRef(value);
   const [uploads, setUploads] = useState<
     { id: number; name: string; progress: number }[]
   >([]);
   const [announcement, setAnnouncement] = useState("");
   const counter = useRef(0);
 
+  // Browsers start the cursor before existing text; a picture goes after it
+  // until the user moves the cursor.
   useEffect(() => {
-    latest.current = value;
-  }, [value]);
+    const element = textarea.current;
+    element?.setSelectionRange(element.value.length, element.value.length);
+  }, [textarea]);
 
   // An editor that goes away (its dialog closed) can't take the result.
   const inFlight = useRef(new Set<AbortController>());
@@ -103,42 +103,59 @@ export function useAttachmentUploads({
     onUploadingChange?.(uploading);
   }, [uploading, onUploadingChange]);
 
-  function write(next: string) {
-    latest.current = next;
+  /**
+   * Sets the text and the cursor (or selection) together: on its own, new
+   * text moves the cursor to the end.
+   */
+  function write(
+    element: HTMLTextAreaElement,
+    next: string,
+    selectionStart: number,
+    selectionEnd = selectionStart,
+  ) {
+    element.value = next;
+    element.setSelectionRange(selectionStart, selectionEnd);
     onChange(next);
   }
 
-  function insertAtCursor(text: string) {
-    const current = latest.current;
-    const element = textarea.current;
-    const focused = element !== null && document.activeElement === element;
-    const start = focused ? element.selectionStart : current.length;
-    const end = focused ? element.selectionEnd : current.length;
-    const before = current.slice(0, start);
-    const after = current.slice(end);
+  function insertAtCursor(element: HTMLTextAreaElement, text: string) {
+    const before = element.value.slice(0, element.selectionStart);
+    const after = element.value.slice(element.selectionEnd);
     const lead = before === "" || before.endsWith("\n") ? "" : "\n";
     const trail = after.startsWith("\n") ? "" : "\n";
-    write(`${before}${lead}${text}${trail}${after}`);
-    const caret = before.length + lead.length + text.length + trail.length;
-    requestAnimationFrame(() => {
-      if (element && document.activeElement === element) {
-        element.setSelectionRange(caret, caret);
-      }
-    });
+    const inserted = `${before}${lead}${text}`;
+    // The cursor goes to the start of the next line.
+    write(element, `${inserted}${trail}${after}`, inserted.length + 1);
   }
 
-  function replace(placeholder: string, text: string) {
-    const current = latest.current;
-    const at = current.indexOf(placeholder);
+  function replace(
+    element: HTMLTextAreaElement,
+    placeholder: string,
+    text: string,
+  ) {
+    const { value, selectionStart, selectionEnd } = element;
+    const at = value.indexOf(placeholder);
     if (at === -1) return; // Deleted while uploading: leave it out.
     let end = at + placeholder.length;
     // Removing: take the line break we added with it.
-    if (text === "" && current[end] === "\n") end += 1;
-    write(current.slice(0, at) + text + current.slice(end));
+    if (text === "" && value[end] === "\n") end += 1;
+    // The cursor stays with the text around it; inside the placeholder, it
+    // goes after what replaces it.
+    const moved = (cursor: number) =>
+      cursor <= at ? cursor : at + text.length + Math.max(0, cursor - end);
+    write(
+      element,
+      value.slice(0, at) + text + value.slice(end),
+      moved(selectionStart),
+      moved(selectionEnd),
+    );
   }
 
   async function uploadOne(file: File) {
-    if (!target) return;
+    // Kept for the whole upload: a closed dialog still has to take the
+    // placeholder out of its draft.
+    const element = textarea.current;
+    if (!target || !element) return;
     const refusal = checkFile(file, target.settings);
     if (refusal) {
       toast.error(refusal);
@@ -146,8 +163,8 @@ export function useAttachmentUploads({
     }
     const id = (counter.current += 1);
     const name = file.name || "pasted file";
-    const placeholder = placeholderFor(name, latest.current);
-    insertAtCursor(placeholder);
+    const placeholder = placeholderFor(name, element.value);
+    insertAtCursor(element, placeholder);
     setUploads((all) => [...all, { id, name, progress: 0 }]);
     setAnnouncement(`Uploading ${name}`);
     const controller = new AbortController();
@@ -165,10 +182,10 @@ export function useAttachmentUploads({
         },
       });
       onUploaded?.(attachment.id);
-      replace(placeholder, markdownFor(attachment));
+      replace(element, placeholder, markdownFor(attachment));
       setAnnouncement(`Attached ${attachment.filename}`);
     } catch (error) {
-      replace(placeholder, "");
+      replace(element, placeholder, "");
       if (controller.signal.aborted) return;
       const message =
         error instanceof UploadError

@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { createItem, createProject, expect, test, uniqueKey } from "./fixtures";
 import { openConnect, registerAgent } from "./support/agent";
 
 test("pages and endpoints send the security headers", async ({ request }) => {
@@ -25,6 +25,24 @@ test("pages and endpoints send the security headers", async ({ request }) => {
     expect(response.headers()["cross-origin-opener-policy"], path).toBe(
       undefined,
     );
+  }
+});
+
+test("the main pages load without a Permissions-Policy error", async ({
+  page,
+}) => {
+  // The fixture fails the test on any such error in the console.
+  const key = uniqueKey("PP");
+  await createProject(page, key);
+  const itemKey = await createItem(page, "Quiet console");
+  for (const path of [
+    `/projects/${key}`,
+    `/${itemKey}`,
+    "/inbox",
+    "/settings",
+  ]) {
+    const response = await page.goto(path);
+    expect(response?.status(), path).toBe(200);
   }
 });
 
