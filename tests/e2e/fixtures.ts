@@ -70,13 +70,13 @@ function settleStreamedParts(page: Page) {
 
 /**
  * Every page starts signed in, as Cloudflare Access would leave it, and any
- * Content Security Policy violation fails the test.
+ * Content Security Policy violation or Permissions-Policy error fails the test.
  */
 export const test = base.extend({
   context: async ({ context }, use) => {
     const violations: string[] = [];
     context.on("console", (message) => {
-      if (/Content Security Policy/i.test(message.text())) {
+      if (/Content Security Policy|Permissions-Policy/i.test(message.text())) {
         violations.push(message.text());
       }
     });
@@ -84,7 +84,7 @@ export const test = base.extend({
     const newPage = context.newPage.bind(context);
     context.newPage = async () => settleStreamedParts(await newPage());
     await use(context);
-    expect(violations, "Content Security Policy violations").toEqual([]);
+    expect(violations, "browser policy errors").toEqual([]);
   },
 });
 

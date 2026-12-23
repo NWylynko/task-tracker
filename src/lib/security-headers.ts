@@ -46,8 +46,7 @@ export function securityHeaders(dev: boolean): Header[] {
     { key: "Referrer-Policy", value: "same-origin" },
     {
       key: "Permissions-Policy",
-      value:
-        "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+      value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     },
     { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
   ];
