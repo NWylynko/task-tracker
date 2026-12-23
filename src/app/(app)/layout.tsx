@@ -11,13 +11,14 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { attachmentSettings } from "@/server/domain/attachments";
 import { listProjects } from "@/server/domain/queries";
+import { env } from "@/server/env";
 
 async function Palette() {
-  const owner = await getOwner();
+  await getViewer();
   const projects = await listProjects(db());
   return (
     <CommandPalette
@@ -27,7 +28,7 @@ async function Palette() {
         ordering,
       }))}
       attachmentSettings={attachmentSettings()}
-      ownerName={owner.name}
+      ownerName={env().OWNER_NAME}
     />
   );
 }

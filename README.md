@@ -194,6 +194,22 @@ controls → Applications, create two self-hosted applications:
 | `/skill.md`                               | The agent guide                                                |
 | `/healthz`, `/readyz`                     | Health checks                                                  |
 
+**A read-only visitor (optional).** An agent that reviews the web app can open
+its pages with a Cloudflare service token. It sees everything you see, as
+`review-agent`, and the server refuses every change it tries to make.
+
+1. In Zero Trust → Access controls → Service credentials, create a service
+   token, and add a policy to the **task-tracker** application with the action
+   **Service Auth** that includes only that token.
+2. Set `CF_ACCESS_REVIEW_AGENT_CLIENT_ID` to the token's Client ID, which ends
+   in `.access`, and restart the app. The Client ID isn't a secret, so it can sit
+   in the ConfigMap. The Client Secret goes only to the agent; the tracker never
+   needs it.
+
+The agent sends both as the `CF-Access-Client-Id` and `CF-Access-Client-Secret`
+headers. Without this setting the tracker refuses every service token, and with
+it every other one, even if an Access policy lets them through.
+
 The tracker verifies the Access token itself on every other request and
 refuses anything without one, so a bypass that is too broad can't open up
 the app; one that is too narrow only stops agents connecting.
@@ -397,6 +413,11 @@ Deleting the PVC deletes the files, so keep a backup until you're sure.
 - **You:** Cloudflare Access in front, plus the tracker's own check of the
   Access token (signature, audience, issuer and expiry) in the proxy and
   again in every server action and route handler.
+- **A review agent**, if you allow one: a single Cloudflare service token that
+  can read and not write. Actions and routes refuse it unless they are marked as
+  reading only, and it can't upload files or approve an agent's connection. It
+  can read every ticket and attachment, so give its secret only to an agent you
+  would show them to.
 - **Agents:** OAuth 2.1 with PKCE, dynamic client registration limited to
   Claude's callback and loopback redirects, and a code you type to approve
   each connection. Access tokens last an hour and work only for `/mcp`;
@@ -410,7 +431,7 @@ Deleting the PVC deletes the files, so keep a backup until you're sure.
 - **Attachments:** only PNG, JPEG, GIF, WebP, MP4 and WebM, recognised from
   the file's bytes (the declared type must agree), with size limits enforced
   while the upload streams. Files are streamed by the app to the signed-in
-  owner only, never through presigned or public URLs, with their stored
+  owner (and the review agent) only, never through presigned or public URLs, with their stored
   type, `nosniff`, `Content-Disposition: inline` and a sandboxing Content
   Security Policy, so a file opened on its own can't run script in the
   tracker's origin. A file added while creating an item belongs to no item

@@ -1,4 +1,4 @@
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { AccessDeniedError } from "@/server/auth/cloudflare-access";
 import { logger } from "@/server/logger";
 import { eventBroker } from "@/server/realtime/broker";
@@ -12,7 +12,7 @@ const HEARTBEAT_MS = 25_000;
  */
 export async function GET(request: Request) {
   try {
-    await getOwner();
+    await getViewer();
   } catch (error) {
     if (error instanceof AccessDeniedError) {
       return Response.json(

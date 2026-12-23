@@ -1,9 +1,9 @@
 import { AccessDeniedError } from "@/server/auth/cloudflare-access";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { serveAttachment } from "@/server/storage/serve-attachment";
 
 /**
- * An attachment's bytes, for the signed-in owner only. Not a public path:
+ * An attachment's bytes, for the owner, or a reader viewing a ticket. Not a public path:
  * the proxy checks the Cloudflare Access token first and this checks it
  * again. Responses carry a sandboxing CSP (next.config.ts) so a file opened
  * on its own can never run script in the app's origin.
@@ -14,7 +14,7 @@ async function handle(
   head: boolean,
 ) {
   try {
-    await getOwner();
+    await getViewer();
   } catch (error) {
     if (error instanceof AccessDeniedError) {
       return new Response("Forbidden: sign in through Cloudflare Access.\n", {

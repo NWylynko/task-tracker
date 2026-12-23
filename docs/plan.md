@@ -147,6 +147,10 @@ itemKey, kind})` inside its transaction, so the event fires only on commit.
   `https://$CF_ACCESS_TEAM_DOMAIN/cdn-cgi/access/certs`, and checks `iss`,
   `aud` (= `CF_ACCESS_AUD`) and expiry. It fails closed with 403. The
   verified email becomes the owner actor.
+- One service token, named by `CF_ACCESS_REVIEW_AGENT_CLIENT_ID`, becomes a
+  reader instead (TT-53). `getOwner()` refuses a reader and is the default;
+  `getViewer()` lets one in, for pages and reads. The proxy also stops a
+  reader's writes and any `/api` route not opened to it (`auth/reader.ts`).
 - Server Actions and route handlers verify again through the data access
   layer, so the proxy isn't the only gate (the Next.js docs recommend this).
 - Public paths (Cloudflare Access must **bypass** these; the README shows the
@@ -406,6 +410,7 @@ Outline:
 | `DATABASE_URL`                           | Secret                                                                                        |
 | `PUBLIC_URL`                             | e.g. `https://tracker.example.com`. Used for the OAuth issuer, the MCP resource URL and links |
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Cloudflare Access team domain and application audience tag                                    |
+| `CF_ACCESS_REVIEW_AGENT_CLIENT_ID`       | Optional: the client ID of the one service token let in, read-only                            |
 | `BETTER_AUTH_SECRET`                     | Secret, used to sign OAuth state                                                              |
 | `OWNER_NAME`                             | Display name                                                                                  |
 | `CLAIM_STALE_HOURS`                      | Default 4                                                                                     |

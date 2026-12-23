@@ -44,7 +44,7 @@ import {
   type WorkState,
 } from "@/server/db/schema";
 import { env } from "@/server/env";
-import type { Actor } from "./actor";
+import type { Actor, Reader } from "./actor";
 import { notFound } from "./errors";
 import { itemFiltersSchema, type ItemFilters } from "./inputs";
 import { formatKey, isItemKey, parseItemKey } from "./keys";
@@ -935,7 +935,7 @@ function toCommentView(
 export async function getItemDetail(
   tx: Executor,
   rawKey: string,
-  actor: Actor,
+  viewer: Actor | Reader,
 ): Promise<ItemDetail> {
   const { projectKey, number, key } = parseItemKey(rawKey);
   const [row] = await tx
@@ -1179,7 +1179,7 @@ export async function getItemDetail(
         owner: summary.owner !== null,
         openQuestions: summary.openQuestions,
       },
-      actor,
+      viewer,
     ),
   };
 }

@@ -42,7 +42,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import {
   attachmentSettings,
@@ -57,6 +57,7 @@ import {
 } from "@/server/domain/queries";
 import { readyToFinish } from "@/server/domain/umbrella";
 import { cn } from "@/lib/utils";
+import { env } from "@/server/env";
 
 export async function generateMetadata({
   params,
@@ -100,14 +101,14 @@ async function Item({
   params,
   searchParams,
 }: Pick<PageProps<"/[key]">, "params" | "searchParams">) {
-  const owner = await getOwner();
+  const viewer = await getViewer();
   const { key: rawKey } = await params;
   const { history } = await searchParams;
   if (!isItemKey(rawKey.toUpperCase())) notFound();
   const tx = db();
   let item;
   try {
-    item = await getItemDetail(tx, rawKey, owner);
+    item = await getItemDetail(tx, rawKey, viewer);
   } catch (error) {
     if (error instanceof DomainError && error.code === "not_found") notFound();
     throw error;
@@ -275,7 +276,7 @@ async function Item({
               allLabels={allLabels.map(({ name, color }) => ({ name, color }))}
               parent={item.parent}
               owner={item.owner !== null}
-              ownerName={owner.name}
+              ownerName={env().OWNER_NAME}
             />
           </div>
           <Section title="Claim">
@@ -328,7 +329,7 @@ async function Item({
                   },
                 ]}
                 attachmentSettings={uploadSettings}
-                ownerName={owner.name}
+                ownerName={env().OWNER_NAME}
                 defaultProject={item.projectKey}
                 parent={item.key}
                 trigger={

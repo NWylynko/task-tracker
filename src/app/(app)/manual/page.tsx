@@ -12,7 +12,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { manualItems } from "@/server/domain/queries";
 
@@ -45,7 +45,7 @@ export default function ManualPage() {
 }
 
 async function ManualList() {
-  await getOwner();
+  await getViewer();
   const items = await manualItems(db());
   if (items.length === 0) {
     return (

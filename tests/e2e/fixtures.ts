@@ -7,10 +7,11 @@ import {
 import { E2E_PORT, OWNER_EMAIL, STUB_URL } from "./support/settings";
 
 export async function accessToken(
-  options: { email?: string; expired?: boolean } = {},
+  options: { email?: string; service?: string; expired?: boolean } = {},
 ) {
   const url = new URL("/token", STUB_URL);
   url.searchParams.set("email", options.email ?? OWNER_EMAIL);
+  if (options.service) url.searchParams.set("service", options.service);
   if (options.expired) url.searchParams.set("expired", "1");
   const response = await fetch(url);
   return response.text();

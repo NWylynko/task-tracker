@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { commitUrl, currentBuild } from "@/lib/build-info";
 import { listConnections } from "@/server/auth/agents/connections";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { agentsByConnection } from "@/server/domain/agent-history";
 import { listLabels, listProjects } from "@/server/domain/queries";
@@ -113,7 +113,7 @@ function Version() {
 }
 
 async function Projects() {
-  await getOwner();
+  await getViewer();
   const projects = await listProjects(db(), { includeArchived: true });
   if (projects.length === 0)
     return <p className="text-sm text-muted-foreground">No projects yet.</p>;
@@ -130,7 +130,7 @@ async function Projects() {
 }
 
 async function Labels() {
-  await getOwner();
+  await getViewer();
   const labels = await listLabels(db());
   return (
     <LabelSettings
@@ -140,7 +140,7 @@ async function Labels() {
 }
 
 async function Connections() {
-  await getOwner();
+  await getViewer();
   const connections = await listConnections();
   const agents = await agentsByConnection(
     db(),

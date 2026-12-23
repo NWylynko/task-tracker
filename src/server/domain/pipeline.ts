@@ -1,5 +1,5 @@
 import { ITEM_STATUSES, type HoldKind, type ItemStatus } from "@/lib/enums";
-import type { Actor } from "./actor";
+import type { Actor, Reader } from "./actor";
 
 /**
  * The pipeline rules, in one place. Pure functions over a snapshot of an
@@ -157,8 +157,19 @@ export type AllowedMove = {
   reason?: string;
 };
 
-/** Every other stage, with whether `actor` could move the item there now. */
-export function allowedMoves(item: ItemSnapshot, actor: Actor): AllowedMove[] {
+/**
+ * Every other stage, with whether `viewer` could move the item there now. A
+ * reader is shown the owner's page, so it gets the owner's answer; the move
+ * itself is refused before it gets here.
+ */
+export function allowedMoves(
+  item: ItemSnapshot,
+  viewer: Actor | Reader,
+): AllowedMove[] {
+  const actor: Actor =
+    viewer.kind === "reader"
+      ? { kind: "owner", name: viewer.name, email: "" }
+      : viewer;
   return STAGES.filter((stage) => stage.status !== item.status).map((stage) => {
     const refusal = checkMove(item, stage.status, actor);
     return refusal

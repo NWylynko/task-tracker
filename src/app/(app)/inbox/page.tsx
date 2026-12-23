@@ -15,7 +15,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { inbox, type InboxItem } from "@/server/domain/queries";
 
@@ -48,7 +48,7 @@ export default function InboxPage() {
 }
 
 async function InboxProjects() {
-  await getOwner();
+  await getViewer();
   const groups = await inbox(db());
   if (groups.length === 0) {
     return (
