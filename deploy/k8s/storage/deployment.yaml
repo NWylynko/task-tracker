@@ -30,6 +30,27 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      # versitygw keeps its accounts (the app's, see bucket-job.yaml) in
+      # VGW_IAM_DIR but won't create the directory. A name starting with a dot
+      # is never a valid bucket, so the S3 API can't reach it.
+      initContainers:
+        - name: accounts-dir
+          image: versity/versitygw
+          command: ["mkdir", "-p", "-m", "0700", "/data/.iam"]
+          securityContext: &containerSecurity
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
       containers:
         - name: versitygw
           image: versity/versitygw
@@ -42,6 +63,8 @@ spec:
               value: ":7070"
             - name: VGW_HEALTH
               value: /health
+            - name: VGW_IAM_DIR
+              value: /data/.iam
             - name: ROOT_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
@@ -55,11 +78,7 @@ spec:
           ports:
             - name: s3
               containerPort: 7070
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
+          securityContext: *containerSecurity
           livenessProbe:
             httpGet:
               path: /health

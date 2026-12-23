@@ -1,7 +1,14 @@
 # Creates the bucket named by S3_BUCKET in ConfigMap `task-tracker-config`,
-# once the gateway answers. Safe to run any number of times: an existing
-# bucket is left alone. The finished Job removes itself after an hour, so a
-# later `kubectl apply -k` simply runs it again.
+# once the gateway answers, and an account for the app that can only read,
+# write and delete objects in that bucket. The account gets the keys the app
+# uses: S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY in Secret `task-tracker`. If
+# those are still the gateway's root keys (installs from before the account
+# existed), the account is skipped and the app carries on with the root keys.
+#
+# Safe to run any number of times: an existing bucket is left alone, the
+# account's secret is set to the current one, and the bucket's policy is
+# replaced with the one below. The finished Job removes itself after an hour,
+# so a later `kubectl apply -k` simply runs it again.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -26,6 +33,67 @@ spec:
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: app-account
+          image: versity/versitygw
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              if [ -z "${APP_ACCESS_KEY_ID:-}" ] || [ -z "${APP_SECRET_ACCESS_KEY:-}" ]; then
+                echo "Secret task-tracker has no S3 keys: no account to create"; exit 0
+              fi
+              if [ "$APP_ACCESS_KEY_ID" = "$ADMIN_ACCESS_KEY_ID" ]; then
+                echo "the app uses the gateway's root keys: no account to create"; exit 0
+              fi
+              for attempt in $(seq 1 30); do
+                users="$(versitygw admin list-users)" && break
+                echo "waiting for the gateway ($attempt)"; sleep 5
+              done
+              if printf '%s\n' "$users" | awk '{print $1}' | grep -qxF -e "$APP_ACCESS_KEY_ID"; then
+                action=update-user
+              else
+                action=create-user
+              fi
+              versitygw admin "$action" --role user \
+                --access "$APP_ACCESS_KEY_ID" --secret "$APP_SECRET_ACCESS_KEY" > /dev/null
+              echo "$action: the app's account is ready"
+          env:
+            - name: APP_ACCESS_KEY_ID
+              valueFrom: &appAccessKeyId
+                secretKeyRef:
+                  name: task-tracker
+                  key: S3_ACCESS_KEY_ID
+                  optional: true
+            - name: APP_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: task-tracker
+                  key: S3_SECRET_ACCESS_KEY
+                  optional: true
+            - name: ADMIN_ENDPOINT_URL
+              value: http://task-tracker-storage:7070
+            - name: ADMIN_ACCESS_KEY_ID
+              valueFrom: &rootAccessKeyId
+                secretKeyRef:
+                  name: task-tracker-storage
+                  key: ROOT_ACCESS_KEY_ID
+            - name: ADMIN_SECRET_ACCESS_KEY
+              valueFrom: &rootSecretAccessKey
+                secretKeyRef:
+                  name: task-tracker-storage
+                  key: ROOT_SECRET_ACCESS_KEY
+          securityContext: &containerSecurity
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
       containers:
         - name: create-bucket
           image: amazon/aws-cli
@@ -43,7 +111,28 @@ spec:
                 aws s3api create-bucket --bucket "$S3_BUCKET" > /dev/null
                 echo "created bucket $S3_BUCKET"
               fi
+              if [ -z "${APP_ACCESS_KEY_ID:-}" ] || [ "$APP_ACCESS_KEY_ID" = "$AWS_ACCESS_KEY_ID" ]; then
+                echo "no app account: bucket policy left alone"; exit 0
+              fi
+              # Objects only: nothing on the bucket itself or on other buckets.
+              aws s3api put-bucket-policy --bucket "$S3_BUCKET" --policy '{
+                "Version": "2012-10-17",
+                "Statement": [{
+                  "Effect": "Allow",
+                  "Principal": {"AWS": ["'"$APP_ACCESS_KEY_ID"'"]},
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:PutObject",
+                    "s3:DeleteObject",
+                    "s3:AbortMultipartUpload"
+                  ],
+                  "Resource": "arn:aws:s3:::'"$S3_BUCKET"'/*"
+                }]
+              }'
+              echo "the app's account can use objects in $S3_BUCKET, and nothing else"
           env:
+            - name: APP_ACCESS_KEY_ID
+              valueFrom: *appAccessKeyId
             - name: S3_BUCKET
               valueFrom:
                 configMapKeyRef:
@@ -54,22 +143,12 @@ spec:
             - name: AWS_DEFAULT_REGION
               value: us-east-1
             - name: AWS_ACCESS_KEY_ID
-              valueFrom:
-                secretKeyRef:
-                  name: task-tracker-storage
-                  key: ROOT_ACCESS_KEY_ID
+              valueFrom: *rootAccessKeyId
             - name: AWS_SECRET_ACCESS_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: task-tracker-storage
-                  key: ROOT_SECRET_ACCESS_KEY
+              valueFrom: *rootSecretAccessKey
             - name: HOME
               value: /tmp
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
+          securityContext: *containerSecurity
           resources:
             requests:
               cpu: 50m
