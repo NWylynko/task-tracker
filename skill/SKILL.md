@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.12.0
+version: 1.13.0
 ---
 
 # Working in the task tracker
@@ -327,7 +327,9 @@ lifted (`lift_hold`). A hold needs a reason and releases any claim.
   You may park a ticket you have claimed; otherwise suggest it to the owner.
 - **Cancel** (`kind: "canceled"`) when the work shouldn't happen. Suggest it
   to the owner rather than doing it yourself, except for clear duplicates,
-  which you cancel with `duplicateOf`.
+  which you cancel with `duplicateOf`. That is refused when the other ticket
+  is already canceled as a duplicate of yours, directly or through others:
+  keep yours, or lift the other's cancel first.
 
 ## 11. Errors
 
@@ -366,6 +368,8 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.13.0**: `hold_item` refuses to cancel tickets as duplicates of each
+  other, which would leave none open (section 10).
 - **1.12.0**: `link_items` refuses a `blocks` link that would close a loop of
   any length, not only two tickets blocking each other (section 5).
 - **1.11.0**: `waiting_on_owner` lists every open question and every ticket in

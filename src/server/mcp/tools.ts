@@ -1042,7 +1042,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Park or cancel",
       description:
-        "Put a hold on a ticket with a reason: parked (blocked outside the tracker; you may park your own claimed ticket) or canceled (suggest cancels to the owner, except clear duplicates: pass duplicateOf). The stage is kept; the claim is released.",
+        "Put a hold on a ticket with a reason: parked (blocked outside the tracker; you may park your own claimed ticket) or canceled (suggest cancels to the owner, except clear duplicates: pass duplicateOf). The stage is kept; the claim is released. Refuses duplicateOf when that ticket is already canceled as a duplicate of this one, directly or through others.",
       input: withAgent(holdItemInput),
       output: itemStateOut,
       annotations: { ...WRITE, destructiveHint: true },

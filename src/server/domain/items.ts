@@ -46,6 +46,7 @@ import {
 } from "./mutation";
 import { attachPendingUploads } from "./pending-uploads";
 import { bottomRank } from "./ranking";
+import { assertNotDuplicateOfItself } from "./relations";
 import {
   checkMove,
   claimAfterMove,
@@ -385,6 +386,7 @@ export async function holdItem(actor: Actor, raw: unknown): Promise<ItemRef> {
   const input = parseInput(holdItemInput, raw);
   return mutation(async (ctx) => {
     const { tx } = ctx;
+    if (input.duplicateOf) await lockLinks(tx);
     const item = await lockItem(tx, input.key);
     assertMayChange(item, actor);
     if (item.holdKind) {
@@ -406,6 +408,7 @@ export async function holdItem(actor: Actor, raw: unknown): Promise<ItemRef> {
       if (target.id === item.id) {
         throw new DomainError("invalid", "An item can't duplicate itself.");
       }
+      await assertNotDuplicateOfItself(tx, item, target);
       await tx
         .insert(itemRelations)
         .values({ fromItemId: item.id, toItemId: target.id, kind: "duplicate" })
