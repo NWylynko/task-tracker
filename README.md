@@ -460,6 +460,14 @@ a stub that signs tokens with a throwaway key. They include an agent signing
 in and working a ticket over MCP, and an [axe](https://github.com/dequelabs/axe-core)
 check of every screen against WCAG 2.2 AA in light and dark mode.
 
+If Docker runs on another host, its ports aren't on `localhost`, so set both of
+these before `pnpm test:e2e` or `pnpm screenshots`. For a host named `docker`:
+
+```sh
+export E2E_DATABASE_URL=postgres://tracker:tracker@docker:5432/tracker_e2e
+export E2E_S3_ENDPOINT=http://docker:7070
+```
+
 `pnpm build && pnpm screenshots` regenerates the screenshots in this README
 from the demo seed. `pnpm icons` makes the favicon and app icons from the mark in
 `src/lib/brand.ts`.
