@@ -1,10 +1,10 @@
 import { expect, test } from "./fixtures";
 import {
-  CALLBACK,
   MCP_URL,
   exchangeCode,
   openConnect,
   registerAgent,
+  returnedToAgent,
 } from "./support/agent";
 
 test("an agent connects after the owner approves its code in Settings", async ({
@@ -29,8 +29,7 @@ test("an agent connects after the owner approves its code in Settings", async ({
   await expect(page.getByText("Approved E2E Agent as e2e-bot.")).toBeVisible();
 
   // The waiting page returns to the agent with an authorization code.
-  await agentPage.waitForURL(new RegExp(`^${CALLBACK}\\?`));
-  const callback = new URL(agentPage.url());
+  const callback = await returnedToAgent(agentPage);
   expect(callback.searchParams.get("state")).toBe("e2e-state");
   const tokens = await exchangeCode(
     agent,

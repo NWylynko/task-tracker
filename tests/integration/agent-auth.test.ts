@@ -1,10 +1,11 @@
 import { eq } from "drizzle-orm";
+import postgres from "postgres";
 import { describe, expect, it } from "vitest";
 import {
   listConnections,
   revokeConnection,
 } from "@/server/auth/agents/connections";
-import { agentApprovals, authSession } from "@/server/db/schema";
+import { agentApprovals, authSession, authUser } from "@/server/db/schema";
 import { decideApproval } from "@/server/auth/agents/approvals";
 import {
   RESOURCE,
@@ -175,6 +176,54 @@ describe("agent sign-in (OAuth with PIN approval)", () => {
       wait(started.approval.id),
     ]);
     expect(results.map((r) => r.status).sort()).toEqual(["approved", "used"]);
+  });
+
+  it("signs in the first two agents of a new install at the same moment (TT-59)", async () => {
+    await database.db.delete(authUser);
+    const agents = [await startConnection(), await startConnection()];
+    for (const [index, { approval }] of agents.entries()) {
+      await decideApproval({
+        decision: "approve",
+        code: approval.userCode,
+        name: `bot-first-${String(index)}`,
+      });
+    }
+
+    // The lock lets both sign-ins look for the owner, but neither add it
+    // until both are trying to.
+    const holder = postgres(database.url, { max: 1 });
+    const waiting = await holder.begin(async (sql) => {
+      await sql`lock table auth_user in share row exclusive mode`;
+      const results = agents.map(({ approval }) => wait(approval.id));
+      await expect
+        .poll(
+          async () => {
+            const [row] = await sql<{ count: number }[]>`
+              select count(*)::int as count from pg_stat_activity
+              where wait_event_type = 'Lock' and datname = current_database()`;
+            return row?.count;
+          },
+          { timeout: 10_000, interval: 10 },
+        )
+        .toBe(2);
+      return { results };
+    });
+    await holder.end();
+
+    const results = await Promise.all(waiting.results);
+    expect(results.map((result) => result.status)).toEqual([
+      "approved",
+      "approved",
+    ]);
+    for (const [index, agent] of agents.entries()) {
+      const redirect = new URL(results[index]?.redirect ?? "");
+      const tokens = await exchange(
+        agent,
+        redirect.searchParams.get("code") ?? "",
+      );
+      expect((await mcp(String(tokens.access_token))).status).not.toBe(401);
+    }
+    expect(await database.db.select().from(authUser)).toHaveLength(1);
   });
 
   it("only lets Claude's callback and loopback addresses register", async () => {

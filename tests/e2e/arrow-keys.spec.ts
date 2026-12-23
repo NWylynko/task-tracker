@@ -94,17 +94,15 @@ test("arrow keys are left alone in text, menus and dialogs", async ({
   const key = uniqueKey();
   await createProject(page, key);
   await createItem(page, "One");
-  await createItem(page, "Two");
+  const middle = await createItem(page, "Two");
   await createItem(page, "Three");
   await page
     .getByRole("region", { name: "Backlog" })
     .getByRole("link")
     .nth(1)
     .click();
-  const heading = page.getByRole("heading", { level: 1 });
-  await expect(heading).toBeVisible();
-  const title = (await heading.textContent()) ?? "";
-  const url = page.url();
+  // The board has a heading too, so wait for the ticket's own.
+  await expectOn(page, middle, "Two");
   async function pressBoth() {
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowRight");
@@ -138,11 +136,10 @@ test("arrow keys are left alone in text, menus and dialogs", async ({
   }
   // Long enough for a stray navigation to show.
   await page.waitForTimeout(500);
-  await expect(page).toHaveURL(url);
-  await expect(heading).toHaveText(title);
+  await expectOn(page, middle, "Two");
 
   await page.keyboard.press("ArrowRight");
-  await expect(page).not.toHaveURL(url);
+  await expect(page).not.toHaveURL(new RegExp(`/${middle}$`));
 });
 
 test("a direct link steps through the project's order", async ({ page }) => {
