@@ -185,8 +185,8 @@ test("videos play inline; drop works in the description", async ({ page }) => {
   await expect(commentBox(page)).toHaveValue(ATTACHMENT_MARKDOWN);
   await page.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByTestId("attachments")).toContainText("pixel.png");
-  // Transient toasts are out of scope here (the success toast's green is
-  // the toaster's own styling, not this page's).
+  // Transient toasts are left out: accessibility.spec.ts checks one that
+  // stays on screen.
   const results = await new AxeBuilder({ page })
     .exclude("[data-sonner-toaster]")
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

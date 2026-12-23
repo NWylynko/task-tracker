@@ -8,6 +8,7 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { markdownComponents } from "@/components/markdown-components";
 import { MarkdownPlain } from "@/components/markdown-plain";
 import type { AttachmentKind } from "@/lib/attachment-types";
+import { CODE_COLOR_REPLACEMENTS, CODE_THEMES } from "@/lib/code-theme";
 import { remarkCollapsible } from "@/lib/collapsible";
 import {
   attachmentIdsIn,
@@ -31,7 +32,7 @@ let highlighter: Promise<Highlighter> | undefined;
 
 function getHighlighter(): Promise<Highlighter> {
   highlighter ??= createHighlighter({
-    themes: ["github-light", "github-dark"],
+    themes: Object.values(CODE_THEMES),
     langs: [],
     engine: createJavaScriptRegexEngine(),
   });
@@ -126,7 +127,8 @@ export async function Markdown({
             rehypeShikiFromHighlighter,
             shiki,
             {
-              themes: { light: "github-light", dark: "github-dark" },
+              themes: CODE_THEMES,
+              colorReplacements: CODE_COLOR_REPLACEMENTS,
               defaultColor: false,
               lazy: true,
               fallbackLanguage: "text",
