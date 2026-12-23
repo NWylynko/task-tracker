@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.13.0
+version: 1.14.0
 ---
 
 # Working in the task tracker
@@ -128,6 +128,21 @@ in one call.
 - **Claim before you start**: `claim_item` with your `agent` name, and
   `start: true` to move it to `in_progress` in the same step. It returns the
   full ticket.
+- **Link your Claude session**: pass its address as `sessionUrl` when you
+  claim, and the owner can open the session from your name on the ticket. It
+  looks like `https://claude.ai/code/session_...`; nothing else is accepted.
+  In Claude Code, take the first of these you have:
+  1. the address in the `Claude-Session:` line you were told to end commit
+     messages with;
+  2. in a cloud session, what this prints:
+     `echo "https://claude.ai/code/${CLAUDE_CODE_REMOTE_SESSION_ID/#cse_/session_}"`;
+  3. with Remote Control on, `https://claude.ai/code/` followed by the value
+     of `$CLAUDE_CODE_BRIDGE_SESSION_ID`.
+
+  **If you have none of them, leave `sessionUrl` out**: other sessions have no
+  address, and `$CLAUDE_CODE_SESSION_ID` is not one. To add or change it
+  later, claim your own ticket again. It goes when the claim ends.
+
 - **One claim per ticket.** If someone else holds it, pick other work. Never
   take over another agent's claim; `release_item` with `force` is only for
   when the owner asks you to.
@@ -368,6 +383,8 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.14.0**: `claim_item` takes a `sessionUrl`, your Claude session's
+  address, which the Claim box links your name to (section 5).
 - **1.13.0**: `hold_item` refuses to cancel tickets as duplicates of each
   other, which would leave none open (section 10).
 - **1.12.0**: `link_items` refuses a `blocks` link that would close a loop of

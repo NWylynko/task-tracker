@@ -32,6 +32,7 @@ export function ClaimCard({
     connectionName: string | null;
     lastActiveAt: Date;
     stale: boolean;
+    sessionUrl: string | null;
   } | null;
   /** The owner's name when the ticket is theirs to do by hand. */
   owner: string | null;
@@ -66,7 +67,19 @@ export function ClaimCard({
       />
       <div className="min-w-0 flex-1 wrap-anywhere">
         <p className="font-medium" data-testid="claimed-by">
-          {claim.agent}
+          {claim.sessionUrl === null ? (
+            claim.agent
+          ) : (
+            <a
+              href={claim.sessionUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4"
+              title="Open its Claude session"
+            >
+              {claim.agent}
+            </a>
+          )}
         </p>
         <p className="text-xs text-muted-foreground">
           {claim.connectionName ? `via ${claim.connectionName} · ` : ""}claimed{" "}

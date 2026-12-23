@@ -195,6 +195,14 @@ export const items = pgTable(
     claimConnectionId: uuid().references(() => agentConnections.id, {
       onDelete: "set null",
     }),
+    /** The claiming agent's Claude session, if it gave one (TT-54). */
+    claimSessionUrl: text(),
+    /**
+     * The claimed_at of the claim the session was given for. It is shown only
+     * while the two match: the app version before these columns, running
+     * beside this one during a rollout, replaces a claim without clearing them.
+     */
+    claimSessionClaimedAt: timestamp({ withTimezone: true }),
 
     statusChangedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     /** Increments on every change; used for optimistic concurrency. */

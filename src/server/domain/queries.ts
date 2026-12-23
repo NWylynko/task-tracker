@@ -102,6 +102,8 @@ export type ClaimInfo = {
   connectionName: string | null;
   lastActiveAt: Date;
   stale: boolean;
+  /** The agent's Claude session, when it gave its address. */
+  sessionUrl: string | null;
 };
 
 export type HoldInfo = {
@@ -258,6 +260,8 @@ const baseItemColumns = {
   claimedBy: items.claimedBy,
   claimedAt: items.claimedAt,
   claimConnectionId: items.claimConnectionId,
+  claimSessionUrl: items.claimSessionUrl,
+  claimSessionClaimedAt: items.claimSessionClaimedAt,
   parentId: items.parentId,
   owner: items.owner,
   createdAt: items.createdAt,
@@ -281,6 +285,8 @@ type BaseRow = {
   claimedBy: string | null;
   claimedAt: Date | null;
   claimConnectionId: string | null;
+  claimSessionUrl: string | null;
+  claimSessionClaimedAt: Date | null;
   parentId: string | null;
   owner: boolean;
   createdAt: Date;
@@ -481,6 +487,10 @@ async function summarize(
           : null,
         lastActiveAt,
         stale: now - lastActiveAt.getTime() > staleMs,
+        sessionUrl:
+          row.claimSessionClaimedAt?.getTime() === row.claimedAt.getTime()
+            ? row.claimSessionUrl
+            : null,
       };
     }
     const children = childrenByParent.get(row.id);
