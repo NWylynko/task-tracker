@@ -38,7 +38,12 @@ import {
   snapshotOf,
   type LockedItem,
 } from "./item-store";
-import { mutation, parseInput, type MutationContext } from "./mutation";
+import {
+  lockLinks,
+  mutation,
+  parseInput,
+  type MutationContext,
+} from "./mutation";
 import { attachPendingUploads } from "./pending-uploads";
 import { bottomRank } from "./ranking";
 import {
@@ -250,6 +255,7 @@ export async function updateItem(
 ): Promise<ItemRef & { changed: boolean }> {
   const { key, ifRevision, ...fields } = parseInput(updateItemInput, raw);
   return mutation(async (ctx) => {
+    if (fields.parent) await lockLinks(ctx.tx);
     const item = await lockItem(ctx.tx, key);
     assertMayChange(item, actor);
     if (ifRevision !== undefined && ifRevision !== item.revision) {

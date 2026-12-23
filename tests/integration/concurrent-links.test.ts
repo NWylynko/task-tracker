@@ -1,0 +1,161 @@
+import postgres from "postgres";
+import { describe, expect, it } from "vitest";
+import { createItem, updateItem } from "@/server/domain/items";
+import { createProject } from "@/server/domain/projects";
+import { linkItems } from "@/server/domain/relations";
+import { recordWork } from "@/server/domain/work";
+import { agent, expectRefusal, owner } from "../support/actors";
+import { setupTestDatabase } from "../support/db";
+
+/**
+ * Two calls that are each fine alone, but together make a loop. Each test
+ * holds a row that the first call only needs once its check has passed, and
+ * lets go when both calls are waiting: without a lock around the check, both
+ * have passed it by then.
+ */
+const database = setupTestDatabase();
+
+async function tickets(project: string): Promise<[string, string, string]> {
+  await createProject({ key: project, name: project });
+  const create = async () =>
+    (await createItem(owner, { project, title: "Ticket", type: "bug" })).key;
+  return [await create(), await create(), await create()];
+}
+
+const work = (key: string, branch: string, stackedOn?: string) =>
+  recordWork(agent("fixer-1"), {
+    key,
+    repo: "acme/web",
+    branch,
+    ...(stackedOn ? { stackedOn } : {}),
+  });
+
+/** Waits until this many queries on the test's database wait for a lock. */
+async function untilWaiting(count: number) {
+  await expect
+    .poll(
+      async () => {
+        const [row] = await database.sql<{ count: number }[]>`
+          select count(*)::int as count from pg_stat_activity
+          where wait_event_type = 'Lock' and datname = current_database()`;
+        return row?.count;
+      },
+      { timeout: 10_000, interval: 10 },
+    )
+    .toBe(count);
+}
+
+/** Starts `first`, then `second`, while `lockRow` holds a row `first` needs. */
+async function together(
+  lockRow: (sql: postgres.TransactionSql) => Promise<unknown>,
+  first: () => Promise<unknown>,
+  second: () => Promise<unknown>,
+) {
+  const holder = postgres(database.url, { max: 1 });
+  const calls: Promise<unknown>[] = [];
+  try {
+    await holder.begin(async (sql) => {
+      await lockRow(sql);
+      for (const call of [first, second]) {
+        const started = call();
+        started.catch(() => undefined); // The test looks at it later.
+        calls.push(started);
+        await untilWaiting(calls.length);
+      }
+    });
+  } finally {
+    await holder.end();
+  }
+  const [one, two] = await Promise.allSettled(calls);
+  if (!one || !two) throw new Error("both calls should have started");
+  return { one, two };
+}
+
+/** The refusal goes through expectRefusal, so a database error fails it. */
+const outcome = (result: PromiseSettledResult<unknown>) =>
+  result.status === "fulfilled"
+    ? Promise.resolve(result.value)
+    : Promise.reject(result.reason as Error);
+
+const lockTicket = (key: string) => (sql: postgres.TransactionSql) => {
+  const [project = "", number = ""] = key.split("-");
+  return sql`
+    select 1 from items where number = ${Number(number)}
+    and project_id = (select id from projects where key = ${project})
+    for update`;
+};
+
+describe("two calls at the same time", () => {
+  it("can't make a stack circular, across three tickets (TT-45)", async () => {
+    const [one, two, three] = await tickets("STACK");
+    await work(one, "a");
+    await work(two, "b");
+    await work(three, "c");
+    await work(one, "a", "c");
+
+    const result = await together(
+      (sql) => sql`select 1 from work_records where branch = 'a' for update`,
+      () => work(two, "b", "a"),
+      () => work(three, "c", "b"),
+    );
+
+    await outcome(result.one);
+    await expectRefusal(outcome(result.two), "invalid", /stack circular/);
+    const stacks = await database.sql`
+      select record.branch, base.branch as base from work_records record
+      left join work_records base on base.id = record.stacked_on_id
+      order by record.branch`;
+    expect([...stacks]).toEqual([
+      { branch: "a", base: "c" },
+      { branch: "b", base: "a" },
+      { branch: "c", base: null },
+    ]);
+  });
+
+  it("can't make two tickets block each other (TT-46)", async () => {
+    const [one, two] = await tickets("BLOCK");
+
+    const result = await together(
+      lockTicket(one),
+      () => linkItems(owner, { from: one, to: two, kind: "blocks" }),
+      () => linkItems(owner, { from: two, to: one, kind: "blocks" }),
+    );
+
+    await outcome(result.one);
+    await expectRefusal(
+      outcome(result.two),
+      "conflict",
+      /BLOCK-1 already blocks BLOCK-2/,
+    );
+    const links = await database.sql`
+      select source.number as from, target.number as to
+      from item_relations relation
+      join items source on source.id = relation.from_item_id
+      join items target on target.id = relation.to_item_id`;
+    expect([...links]).toEqual([{ from: 1, to: 2 }]);
+  });
+
+  it("can't make a ticket its own ancestor, across three tickets (TT-47)", async () => {
+    const [one, two, three] = await tickets("PARENT");
+    await updateItem(owner, { key: one, parent: three });
+
+    const result = await together(
+      lockTicket(one),
+      () => updateItem(owner, { key: two, parent: one }),
+      () => updateItem(owner, { key: three, parent: two }),
+    );
+
+    await outcome(result.one);
+    await expectRefusal(outcome(result.two), "invalid", /its own ancestor/);
+    const parents = await database.sql`
+      select child.number, parent.number as parent from items child
+      join projects project on project.id = child.project_id
+      left join items parent on parent.id = child.parent_id
+      where project.key = 'PARENT' order by child.number`;
+    expect([...parents]).toEqual([
+      { number: 1, parent: 3 },
+      { number: 2, parent: 1 },
+      { number: 3, parent: null },
+    ]);
+  });
+});
