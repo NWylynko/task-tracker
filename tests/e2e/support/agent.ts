@@ -100,6 +100,15 @@ export async function openConnect(page: Page, authorizeUrl: string) {
   return (await code.textContent()) ?? "";
 }
 
+/**
+ * The callback URL the agent's page returns to once approved. Checks the
+ * page's text, so if signing in failed, the test's error says what it shows.
+ */
+export async function returnedToAgent(page: Page) {
+  await expect(page.locator("body")).toHaveText("Signed in.");
+  return new URL(page.url());
+}
+
 /** The owner approves a code in Settings → Agents, naming the connection. */
 export async function approveInSettings(
   page: Page,
@@ -135,8 +144,7 @@ export async function signInAgent(
     const agentPage = await agentContext.newPage();
     const code = await openConnect(agentPage, agent.authorizeUrl);
     await approveInSettings(ownerPage, code, connectionName, "E2E Agent");
-    await agentPage.waitForURL(new RegExp(`^${CALLBACK}\\?`));
-    const callback = new URL(agentPage.url());
+    const callback = await returnedToAgent(agentPage);
     const tokens = await exchangeCode(
       agent,
       callback.searchParams.get("code") ?? "",

@@ -10,6 +10,7 @@ import {
   MCP_URL,
   approveInSettings,
   openConnect,
+  returnedToAgent,
 } from "./support/agent";
 
 type Stored = {
@@ -102,8 +103,7 @@ test("an agent signs in with a PIN, works a ticket, and the open page follows al
   const code = await openConnect(agentPage, authorizationUrl);
   const owner = await context.newPage();
   await approveInSettings(owner, code, "journey-bot", "Journey Agent");
-  await agentPage.waitForURL(new RegExp(`^${CALLBACK}\\?`));
-  await first.finishAuth(new URL(agentPage.url()).searchParams);
+  await first.finishAuth((await returnedToAgent(agentPage)).searchParams);
   await agentContext.close();
   expect(store.tokens?.refresh_token).toBeTruthy();
 
