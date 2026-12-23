@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import type { ActionResult } from "@/lib/action-result";
 import { decideApproval, lookupApproval } from "@/server/auth/agents/approvals";
 import { revokeConnection } from "@/server/auth/agents/connections";
-import { getOwner } from "@/server/auth/session";
+import { getOwner, getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import type { OwnerActor } from "@/server/domain/actor";
 import { deleteAttachment } from "@/server/domain/attachments";
@@ -39,18 +39,31 @@ import { logger } from "@/server/logger";
 
 /**
  * Server Actions for the owner. Each verifies the Cloudflare Access identity
- * (getOwner), delegates to the domain layer, which validates its input, and
- * returns a result the client shows as a toast.
+ * (getOwner, which refuses a reader), delegates to the domain layer, which
+ * validates its input, and returns a result the client shows as a toast.
  */
-async function run<T>(
+function run<T>(
   work: (owner: OwnerActor) => Promise<T>,
   options: { refresh?: boolean } = {},
 ): Promise<ActionResult<T>> {
-  try {
-    const owner = await getOwner();
-    const value = await work(owner);
+  return settle(async () => {
+    const value = await work(await getOwner());
     if (options.refresh !== false) refresh();
-    return { ok: true, value };
+    return value;
+  });
+}
+
+/** For an action that only reads: open to a reader too. */
+function runReadOnly<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
+  return settle(async () => {
+    await getViewer();
+    return work();
+  });
+}
+
+async function settle<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    return { ok: true, value: await work() };
   } catch (error) {
     if (error instanceof DomainError) {
       return { ok: false, error: error.describe(), code: error.code };
@@ -179,23 +192,20 @@ export async function deleteLabelAction(name: string) {
 
 /** Quick search for the command palette and item pickers. */
 export async function quickSearchAction(query: string) {
-  return run(
-    async () => {
-      const result = await searchItems(
-        db(),
-        { query: query.trim() || undefined, held: "include" },
-        { limit: 12 },
-      );
-      return result.items.map((item) => ({
-        key: item.key,
-        title: item.title,
-        status: item.status,
-        type: item.type,
-        held: item.hold?.kind ?? null,
-      }));
-    },
-    { refresh: false },
-  );
+  return runReadOnly(async () => {
+    const result = await searchItems(
+      db(),
+      { query: query.trim() || undefined, held: "include" },
+      { limit: 12 },
+    );
+    return result.items.map((item) => ({
+      key: item.key,
+      title: item.title,
+      status: item.status,
+      type: item.type,
+      held: item.hold?.kind ?? null,
+    }));
+  });
 }
 
 /* ------------------------------------------------------------ agents */

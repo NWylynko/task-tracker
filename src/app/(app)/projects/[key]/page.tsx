@@ -11,7 +11,7 @@ import { ProjectLinks } from "@/components/project-links";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadBoardFilters } from "@/lib/board-filters";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { attachmentSettings } from "@/server/domain/attachments";
 import { DomainError } from "@/server/domain/errors";
@@ -24,6 +24,7 @@ import {
   projectBoard,
   searchItems,
 } from "@/server/domain/queries";
+import { env } from "@/server/env";
 
 export async function generateMetadata({
   params,
@@ -47,7 +48,7 @@ async function Board({
   params,
   searchParams,
 }: Pick<PageProps<"/projects/[key]">, "params" | "searchParams">) {
-  const owner = await getOwner();
+  const viewer = await getViewer();
   const { key } = await params;
   const filters = await loadBoardFilters(searchParams);
   const tx = db();
@@ -131,7 +132,7 @@ async function Board({
             ordering,
           }))}
           attachmentSettings={attachmentSettings()}
-          ownerName={owner.name}
+          ownerName={env().OWNER_NAME}
           defaultProject={board.project.key}
           trigger={
             <Button size="sm" className="gap-1.5">
@@ -142,7 +143,7 @@ async function Board({
       </div>
       <FilterBar
         labels={labels.map(({ name, color }) => ({ name, color }))}
-        ownerName={owner.name}
+        ownerName={env().OWNER_NAME}
         ranked={board.order !== null}
       />
       {total === 0 &&
@@ -174,7 +175,7 @@ async function Board({
                 owner: item.owner !== null,
                 openQuestions: item.openQuestions,
               },
-              owner,
+              viewer,
             ),
           })),
         }))}

@@ -11,7 +11,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import type { HoldKind } from "@/lib/enums";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { heldItems } from "@/server/domain/queries";
 
@@ -22,7 +22,7 @@ export async function HeldList({
   kind: HoldKind;
   project: string | undefined;
 }) {
-  await getOwner();
+  await getViewer();
   const items = await heldItems(db(), kind, project ? { project } : {});
   if (items.length === 0) {
     return (

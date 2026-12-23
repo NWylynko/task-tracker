@@ -26,7 +26,7 @@ import {
   SidebarRail,
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import {
   inboxCount,
@@ -36,7 +36,7 @@ import {
 } from "@/server/domain/queries";
 
 async function InboxLink() {
-  await getOwner();
+  await getViewer();
   const total = await inboxCount(db());
   return (
     <NavLink
@@ -50,7 +50,7 @@ async function InboxLink() {
 }
 
 async function InProgressLink() {
-  await getOwner();
+  await getViewer();
   const total = await inProgressCount(db());
   return (
     <NavLink
@@ -64,7 +64,7 @@ async function InProgressLink() {
 }
 
 async function ManualLink() {
-  await getOwner();
+  await getViewer();
   const total = await manualCount(db());
   return (
     <NavLink
@@ -78,7 +78,7 @@ async function ManualLink() {
 }
 
 async function ProjectLinks() {
-  await getOwner();
+  await getViewer();
   const projects = await listProjects(db());
   if (projects.length === 0) {
     return (

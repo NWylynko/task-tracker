@@ -2,15 +2,16 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   ACCESS_COOKIE,
   ACCESS_HEADER,
-  identifyOwner,
+  identifyViewer,
 } from "@/server/auth/access";
 import { AccessDeniedError } from "@/server/auth/cloudflare-access";
 import { isPublicPath } from "@/server/auth/public-paths";
+import { READ_ONLY_REFUSAL, readerMaySend } from "@/server/auth/reader";
 import { logger } from "@/server/logger";
 
 /**
  * Gate for the web app: every request outside the public paths must carry a
- * valid Cloudflare Access JWT. Pages and actions verify again in the data
+ * valid Cloudflare Access JWT, and a reader may only read. Pages and actions verify again in the data
  * access layer (src/server/auth/session.ts), so this is not the only check.
  */
 export async function proxy(request: NextRequest) {
@@ -21,7 +22,20 @@ export async function proxy(request: NextRequest) {
     request.headers.get(ACCESS_HEADER) ??
     request.cookies.get(ACCESS_COOKIE)?.value;
   try {
-    await identifyOwner(token);
+    const viewer = await identifyViewer(token);
+    if (
+      viewer.kind === "reader" &&
+      !readerMaySend(request.method, pathname, request.headers)
+    ) {
+      logger.warn(
+        { path: pathname, method: request.method, reader: viewer.name },
+        "refused: read-only sign-in",
+      );
+      return NextResponse.json(
+        { error: READ_ONLY_REFUSAL, code: "forbidden" },
+        { status: 403 },
+      );
+    }
     return NextResponse.next();
   } catch (error) {
     const reason =

@@ -5,11 +5,11 @@ import {
   type JWTVerifyGetKey,
 } from "jose";
 
-export type AccessIdentity = {
-  /** The signed-in user's email, or a service token's common name. */
-  email: string;
-  subject: string;
-};
+export type AccessIdentity =
+  /** A person who signed in. */
+  | { kind: "user"; email: string; subject: string }
+  /** The service token named by `reviewAgentClientId`. */
+  | { kind: "review-agent" };
 
 export class AccessDeniedError extends Error {
   constructor(reason: string) {
@@ -21,6 +21,8 @@ export class AccessDeniedError extends Error {
 export type AccessVerifierOptions = {
   teamDomain: string;
   audience: string;
+  /** The only service token accepted, by client ID; none when unset. */
+  reviewAgentClientId?: string;
   /** Defaults to https://<teamDomain>/cdn-cgi/access/certs. */
   certsUrl?: string;
   /** Injected key set (tests). */
@@ -31,7 +33,9 @@ export type AccessVerifierOptions = {
  * Verifies the JWT Cloudflare Access adds to every request it lets through
  * (header `Cf-Access-Jwt-Assertion`, cookie `CF_Authorization`): signature
  * against the team's published keys, issuer, audience (the application's AUD
- * tag) and expiry. A token that passes is trusted as the owner.
+ * tag) and expiry. A person's token that passes is trusted as the owner. A
+ * service token has no email: Cloudflare puts its client ID in `common_name`
+ * and leaves `sub` empty. Only the review agent's is accepted.
  */
 export function createAccessVerifier(options: AccessVerifierOptions) {
   const issuer = `https://${options.teamDomain}`;
@@ -53,16 +57,17 @@ export function createAccessVerifier(options: AccessVerifierOptions) {
         algorithms: ["RS256"],
         clockTolerance: 30,
       });
-      const email =
-        typeof payload.email === "string"
-          ? payload.email
-          : typeof payload.common_name === "string"
-            ? payload.common_name
-            : undefined;
-      if (!email || !payload.sub) {
+      const { email, common_name: clientId, sub } = payload;
+      if (email === undefined && typeof clientId === "string" && clientId) {
+        if (clientId !== options.reviewAgentClientId) {
+          throw new AccessDeniedError("this service token is not allowed");
+        }
+        return { kind: "review-agent" };
+      }
+      if (typeof email !== "string" || !email || !sub) {
         throw new AccessDeniedError("token has no identity");
       }
-      return { email, subject: payload.sub };
+      return { kind: "user", email, subject: sub };
     } catch (error) {
       if (error instanceof AccessDeniedError) throw error;
       if (error instanceof errors.JWTExpired) {

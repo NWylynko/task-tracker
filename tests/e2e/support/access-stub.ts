@@ -6,7 +6,8 @@
  * - generates a throwaway RSA key pair (nothing is committed),
  * - serves its public key at /cdn-cgi/access/certs, where the app is pointed
  *   by CF_ACCESS_CERTS_URL,
- * - signs Access-style tokens at /token?email=… for the tests.
+ * - signs Access-style tokens for the tests: a person's at /token?email=…, a
+ *   service token's at /token?service=<client ID>.
  *
  * Started by Playwright as a web server; ready once /healthz answers.
  */
@@ -65,12 +66,18 @@ async function main() {
     if (url.pathname === "/token") {
       const email = url.searchParams.get("email") ?? "owner@example.com";
       const expiresIn = url.searchParams.get("expired") === "1" ? -60 : 3600;
+      const service = url.searchParams.get("service");
       const now = Math.floor(Date.now() / 1000);
-      void new SignJWT({ email, type: "app" })
+      void new SignJWT(
+        // As Cloudflare does it: a service token has no email and an empty sub.
+        service
+          ? { common_name: service, type: "app" }
+          : { email, type: "app" },
+      )
         .setProtectedHeader({ alg: "RS256", kid: "e2e" })
         .setIssuer(`https://${TEAM_DOMAIN}`)
         .setAudience(AUDIENCE)
-        .setSubject(`sub-${email}`)
+        .setSubject(service ? "" : `sub-${email}`)
         .setIssuedAt(now - 120)
         .setExpirationTime(now + expiresIn)
         .sign(privateKey)

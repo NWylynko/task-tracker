@@ -5,6 +5,19 @@ export type OwnerActor = {
   email: string;
 };
 
+/**
+ * Someone who can see everything the owner sees and change nothing: the
+ * review agent, signed in with its Cloudflare service token. Not an Actor, so
+ * no write accepts one.
+ */
+export type Reader = {
+  kind: "reader";
+  name: string;
+};
+
+/** Who is looking at the web app. */
+export type Viewer = OwnerActor | Reader;
+
 export type AgentActor = {
   kind: "agent";
   /** The agent's own name, e.g. "fixer-2". */

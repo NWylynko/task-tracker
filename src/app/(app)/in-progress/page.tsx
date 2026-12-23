@@ -12,7 +12,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { inProgressItems } from "@/server/domain/queries";
 
@@ -44,7 +44,7 @@ export default function InProgressPage() {
 }
 
 async function InProgressGroups() {
-  await getOwner();
+  await getViewer();
   const { groups } = await inProgressItems(db());
   if (groups.every((group) => group.items.length === 0)) {
     return (

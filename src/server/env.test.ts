@@ -39,6 +39,15 @@ describe("parseEnv", () => {
     }
   });
 
+  it("takes the review agent's client ID, and nothing else in its place", () => {
+    const setting = (CF_ACCESS_REVIEW_AGENT_CLIENT_ID: string) =>
+      parseEnv({ ...base, CF_ACCESS_REVIEW_AGENT_CLIENT_ID })
+        .CF_ACCESS_REVIEW_AGENT_CLIENT_ID;
+    expect(setting("made-up.access")).toBe("made-up.access");
+    expect(setting("  ")).toBeUndefined();
+    expect(() => setting("the-secret-by-mistake")).toThrow(/ends in \.access/);
+  });
+
   it("refuses the dev bypass in production", () => {
     expect(() =>
       parseEnv({ ...base, NODE_ENV: "production", AUTH_DEV_BYPASS: "true" }),

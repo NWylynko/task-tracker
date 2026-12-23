@@ -53,6 +53,19 @@ const schema = z
       )
       .optional(),
     CF_ACCESS_AUD: z.string().min(1).optional(),
+    /**
+     * The one Cloudflare service token let in, by its client ID, as a
+     * read-only reader. Unset: every service token is refused.
+     */
+    CF_ACCESS_REVIEW_AGENT_CLIENT_ID: optionalText.pipe(
+      z
+        .string()
+        .regex(
+          /^[\w-]+\.access$/,
+          "a service token's Client ID, which ends in .access (never its secret)",
+        )
+        .optional(),
+    ),
     /** Overrides the JWKS URL derived from the team domain (tests only). */
     CF_ACCESS_CERTS_URL: z.url().optional(),
     BETTER_AUTH_SECRET: z

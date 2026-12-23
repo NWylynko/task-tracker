@@ -5,6 +5,11 @@ export const BASE_URL = `http://127.0.0.1:${String(E2E_PORT)}`;
 export const STUB_URL = `http://127.0.0.1:${String(STUB_PORT)}`;
 export const TEAM_DOMAIN = "e2e.cloudflareaccess.com";
 export const AUDIENCE = "e2e-audience";
+/** A made-up service token's client ID: the reader the app is told about. */
+export const REVIEW_AGENT_CLIENT_ID = "e2e-review-agent.access";
+/** The same app with no reader configured, as every install starts out. */
+export const NO_READER_PORT = Number(process.env.E2E_NO_READER_PORT ?? 3101);
+export const NO_READER_URL = `http://127.0.0.1:${String(NO_READER_PORT)}`;
 export const OWNER_EMAIL = "owner@example.com";
 export const DATABASE_URL =
   process.env.E2E_DATABASE_URL ??

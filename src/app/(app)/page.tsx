@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ITEM_STATUSES } from "@/lib/enums";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { listProjects } from "@/server/domain/queries";
 
@@ -55,7 +55,7 @@ export default function HomePage() {
 }
 
 async function ProjectCards() {
-  await getOwner();
+  await getViewer();
   const projects = await listProjects(db());
   if (projects.length === 0) {
     return (

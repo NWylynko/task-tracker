@@ -16,6 +16,15 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
+## Who may do what
+
+A reader (the review agent's Cloudflare service token) sees every page and must never change anything.
+
+- **Call `getOwner()` by default.** It refuses a reader. Server Actions get it through `run()`, uploads through `ownerRoute()`.
+- **`getViewer()` and `runReadOnly()` let a reader in.** Use them only where nothing is written and nothing returned is a secret or a usable token.
+- **A new route under `/api`** is closed to a reader until it is listed in `src/server/auth/reader.ts`.
+- **A new read-only action** also goes in `OPEN_TO_A_READER` in `tests/e2e/review-agent.spec.ts`, which calls every action in the build as a reader.
+
 ## CI rules
 
 Agents write the pull requests and they merge on green checks, so CI treats every PR as untrusted. `tests/unit/workflows.test.ts` checks the first three rules.

@@ -68,6 +68,10 @@ export async function ownerRoute(
         code: "forbidden",
       });
     }
+    // A reader: only the owner uploads.
+    if (error instanceof DomainError) {
+      return json(403, { error: error.describe(), code: error.code });
+    }
     throw error;
   }
   try {

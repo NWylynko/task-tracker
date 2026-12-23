@@ -7,7 +7,7 @@ import { describeActivity } from "@/components/item/activity-line";
 import { RelativeTime } from "@/components/item-meta";
 import { Markdown } from "@/components/markdown";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getOwner } from "@/server/auth/session";
+import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import {
   agentHistory,
@@ -43,7 +43,7 @@ async function History({
   params,
   searchParams,
 }: Pick<PageProps<"/settings/agents/[id]">, "params" | "searchParams">) {
-  await getOwner();
+  await getViewer();
   const { id } = await params;
   const { agent, before } = await searchParams;
   if (!uuid.safeParse(id).success || typeof agent !== "string") notFound();
