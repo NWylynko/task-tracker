@@ -149,7 +149,7 @@
  */
 .shiki,
 .markdown :where(pre) {
-  @apply overflow-x-auto rounded-md border px-3 py-2 text-[0.8125rem] leading-relaxed;
+  @apply overflow-x-auto rounded-md border text-[0.8125rem] leading-relaxed;
 }
 .shiki,
 .shiki span,
@@ -172,7 +172,7 @@
 
 /* Rendered markdown in tickets and comments. */
 .markdown {
-  @apply prose prose-sm max-w-none break-words dark:prose-invert prose-headings:font-semibold prose-h1:text-lg prose-h2:text-base prose-h3:text-sm prose-a:text-primary prose-a:underline-offset-2 prose-code:before:content-none prose-code:after:content-none prose-pre:bg-transparent prose-pre:p-0;
+  @apply prose prose-sm max-w-none break-words dark:prose-invert prose-headings:font-semibold prose-h1:text-lg prose-h2:text-base prose-h3:text-sm prose-a:text-primary prose-a:underline-offset-2 prose-code:before:content-none prose-code:after:content-none prose-pre:bg-transparent;
 }
 .markdown :not(pre) > code {
   @apply rounded bg-muted px-1 py-0.5 text-[0.85em] font-normal;
