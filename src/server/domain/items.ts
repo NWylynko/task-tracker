@@ -74,6 +74,17 @@ async function insertItem(
   input: z.infer<typeof createItemInput> & { parentId?: string | null },
 ): Promise<ItemRef & { id: string }> {
   const { tx } = ctx;
+  let parentId = input.parentId ?? null;
+  if (input.parent) {
+    parentId = (await findItemId(tx, input.parent)).id;
+    // The insert below takes this same lock for its foreign key. Taken here,
+    // it comes before the project's, as everywhere else (see ranking.ts).
+    await tx
+      .select({ id: items.id })
+      .from(items)
+      .where(eq(items.id, parentId))
+      .for("key share");
+  }
   const [allocated] = await tx
     .update(projects)
     .set({ nextNumber: sql`${projects.nextNumber} + 1` })
@@ -89,8 +100,6 @@ async function insertItem(
       "It may not exist or be archived. List projects with list_projects.",
     );
   }
-  let parentId = input.parentId ?? null;
-  if (input.parent) parentId = (await findItemId(tx, input.parent)).id;
   const resolvedLabels = await resolveLabels(tx, input.labels ?? [], actor);
   const [created] = await tx
     .insert(items)

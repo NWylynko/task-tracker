@@ -1,7 +1,8 @@
 import postgres from "postgres";
 import { describe, expect, it } from "vitest";
-import { createItem, updateItem } from "@/server/domain/items";
-import { createProject } from "@/server/domain/projects";
+import { createItem, triageItem, updateItem } from "@/server/domain/items";
+import { createProject, updateProject } from "@/server/domain/projects";
+import { rankItem } from "@/server/domain/ranking";
 import { linkItems } from "@/server/domain/relations";
 import { recordWork } from "@/server/domain/work";
 import { agent, expectRefusal, owner } from "../support/actors";
@@ -85,6 +86,9 @@ const lockTicket = (key: string) => (sql: postgres.TransactionSql) => {
     for update`;
 };
 
+const lockProject = (key: string) => (sql: postgres.TransactionSql) =>
+  sql`select 1 from projects where key = ${key} for update`;
+
 describe("two calls at the same time", () => {
   it("can't make a stack circular, across three tickets (TT-45)", async () => {
     const [one, two, three] = await tickets("STACK");
@@ -156,6 +160,67 @@ describe("two calls at the same time", () => {
       { number: 1, parent: 3 },
       { number: 2, parent: 1 },
       { number: 3, parent: null },
+    ]);
+  });
+
+  // Both calls need the parent's row and the project's. The project is held,
+  // so each has taken what it locks first by the time both are waiting.
+  it("can create a sub-item while its parent is ranked (TT-48)", async () => {
+    const [one, two] = await tickets("RANK");
+    await updateProject({ key: "RANK", ordering: "rank" });
+
+    const result = await together(
+      lockProject("RANK"),
+      () =>
+        createItem(owner, {
+          project: "RANK",
+          title: "Sub-item",
+          type: "bug",
+          parent: one,
+        }),
+      () => rankItem(owner, { key: one, after: two }),
+    );
+
+    await outcome(result.one);
+    await outcome(result.two);
+    const order = await database.sql`
+      select child.number, parent.number as parent from items child
+      join projects project on project.id = child.project_id
+      left join items parent on parent.id = child.parent_id
+      where project.key = 'RANK' order by child.rank`;
+    expect([...order]).toEqual([
+      { number: 2, parent: null },
+      { number: 1, parent: null },
+      { number: 3, parent: null },
+      { number: 4, parent: 1 },
+    ]);
+  });
+
+  it("can create a sub-item while its parent is split up (TT-48)", async () => {
+    const [one] = await tickets("SPLIT");
+
+    const result = await together(
+      lockProject("SPLIT"),
+      () =>
+        createItem(owner, {
+          project: "SPLIT",
+          title: "Sub-item",
+          type: "bug",
+          parent: one,
+        }),
+      () => triageItem(owner, { key: one, subItems: [{ title: "Split off" }] }),
+    );
+
+    await outcome(result.one);
+    await outcome(result.two);
+    const children = await database.sql`
+      select child.number, child.title from items child
+      join items parent on parent.id = child.parent_id
+      join projects project on project.id = child.project_id
+      where project.key = 'SPLIT' order by child.number`;
+    expect([...children]).toEqual([
+      { number: 4, title: "Sub-item" },
+      { number: 5, title: "Split off" },
     ]);
   });
 });
