@@ -216,19 +216,21 @@ Any S3 API works. To keep everything in the cluster,
 directory, the same server CI tests against) on a PersistentVolumeClaim:
 one non-root replica with a read-only root filesystem, a ClusterIP Service on
 port 7070 with no Ingress or Tunnel route, a NetworkPolicy that lets only the
-tracker in, and a Job that creates the bucket. It is separate from the base,
-so nothing changes until you add it to your overlay.
+tracker in, and a Job that creates the bucket and an account for the app. That
+account can read, write and delete objects in the one bucket and nothing else;
+the gateway's root keys are only for the gateway and the Job. It is separate
+from the base, so nothing changes until you add it to your overlay.
 
-1. Create the gateway's credentials, and give the app the same pair:
+1. Create two pairs of keys: the gateway's root keys, and the app's own. The
+   Job gives the app's account whatever keys are in the app's Secret:
 
    ```sh
+   kubectl -n tracker create secret generic task-tracker-storage \
+     --from-literal=ROOT_ACCESS_KEY_ID="$(openssl rand -hex 16)" \
+     --from-literal=ROOT_SECRET_ACCESS_KEY="$(openssl rand -hex 32)"
+
    ACCESS_KEY="$(openssl rand -hex 16)"
    SECRET_KEY="$(openssl rand -hex 32)"
-
-   kubectl -n tracker create secret generic task-tracker-storage \
-     --from-literal=ROOT_ACCESS_KEY_ID="$ACCESS_KEY" \
-     --from-literal=ROOT_SECRET_ACCESS_KEY="$SECRET_KEY"
-
    kubectl -n tracker patch secret task-tracker --type merge -p \
      "{\"stringData\":{\"S3_ACCESS_KEY_ID\":\"$ACCESS_KEY\",\"S3_SECRET_ACCESS_KEY\":\"$SECRET_KEY\"}}"
 
@@ -290,7 +292,7 @@ so nothing changes until you add it to your overlay.
 
 ```sh
 kubectl -n tracker rollout status deployment/task-tracker-storage
-kubectl -n tracker logs job/task-tracker-storage-bucket   # "created bucket …" or "… already exists"
+kubectl -n tracker logs job/task-tracker-storage-bucket --all-containers   # ends "the app's account can use objects in …"
 kubectl -n tracker rollout status deployment/task-tracker   # finishes only if the S3 settings are complete
 ```
 
@@ -305,10 +307,54 @@ The bucket Job deletes itself an hour after it finishes; a later
 `S3_BUCKET` within that hour, delete the Job first
 (`kubectl -n tracker delete job task-tracker-storage-bucket`).
 
+**Rotate the app's keys** by changing the secret key, running the Job again
+and restarting the app. Attachments fail from when the Job sets the new
+secret until the new pod is up, usually under a minute:
+
+```sh
+SECRET_KEY="$(openssl rand -hex 32)"
+kubectl -n tracker patch secret task-tracker --type merge -p \
+  "{\"stringData\":{\"S3_SECRET_ACCESS_KEY\":\"$SECRET_KEY\"}}"
+unset SECRET_KEY
+
+kubectl -n tracker delete job task-tracker-storage-bucket --ignore-not-found
+kubectl apply -k .
+kubectl -n tracker wait --for=condition=complete --timeout=5m job/task-tracker-storage-bucket
+kubectl -n tracker rollout restart deployment/task-tracker
+```
+
+If you change `S3_ACCESS_KEY_ID` too, the Job makes a new account and the old
+one loses its access to the bucket.
+
+**Switching from the root keys:** installs set up before the app had its own
+account gave it the gateway's root keys. They keep working after you update:
+the Job sees the root keys in the app's Secret and changes nothing. To switch:
+
+1. Update the storage in your overlay (`kubectl apply -k .`; if it refuses to
+   change the Job, delete the Job as above and apply again) and wait for
+   `kubectl -n tracker rollout status deployment/task-tracker-storage`.
+2. Give the app its own keys, with the `ACCESS_KEY` and `SECRET_KEY` commands
+   from step 1 above. Leave `task-tracker-storage` as it is.
+3. Delete the Job, apply, wait and restart the app, with the last four commands
+   under "Rotate the app's keys". The running app keeps using the root keys
+   until it restarts, so attachments work throughout.
+4. The app has held the root secret, so replace that as well, once the app has
+   restarted (`kubectl -n tracker rollout status deployment/task-tracker`). Keep
+   the root access key ID:
+
+   ```sh
+   ROOT_SECRET="$(openssl rand -hex 32)"
+   kubectl -n tracker patch secret task-tracker-storage --type merge -p \
+     "{\"stringData\":{\"ROOT_SECRET_ACCESS_KEY\":\"$ROOT_SECRET\"}}"
+   unset ROOT_SECRET
+   kubectl -n tracker rollout restart deployment/task-tracker-storage
+   ```
+
 **Back up** the bucket together with the database: attachment details live
 in Postgres and the files in the bucket, and each is useless without the
 other. If your storage supports CSI VolumeSnapshots, snapshot the
-`task-tracker-storage` PVC. Otherwise copy the objects out over the S3 API
+`task-tracker-storage` PVC (it also holds the app's storage keys, in `.iam`, so
+keep snapshots private). Otherwise copy the objects out over the S3 API
 with [rclone](https://rclone.org):
 
 ```sh

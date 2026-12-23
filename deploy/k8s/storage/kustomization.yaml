@@ -4,13 +4,15 @@
 # next to the base when you want attachments (see README, "5. Attachments").
 #
 # Reads Secret `task-tracker-storage` (ROOT_ACCESS_KEY_ID and
-# ROOT_SECRET_ACCESS_KEY, which you create) and S3_BUCKET from the app's
-# ConfigMap `task-tracker-config`. No values live in this repository.
+# ROOT_SECRET_ACCESS_KEY, which you create), S3_BUCKET from the app's ConfigMap
+# `task-tracker-config`, and the app's own keys (S3_ACCESS_KEY_ID and
+# S3_SECRET_ACCESS_KEY) from its Secret `task-tracker`, to make its account.
+# No values live in this repository.
 #
 # The image is pinned by tag. To pin the digest too, from your overlay:
 #   docker buildx imagetools inspect versity/versitygw:v1.12.0   # shows Digest
 #   kustomize edit set image versity/versitygw=versity/versitygw:v1.12.0@sha256:…
-# (and likewise amazon/aws-cli, used once to create the bucket). Bump the tag
+# (and likewise amazon/aws-cli, used by the Job that creates the bucket). Bump the tag
 # together with tests/support/s3.ts, which CI tests the app against.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
