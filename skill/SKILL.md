@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.14.0
+version: 1.15.0
 ---
 
 # Working in the task tracker
@@ -122,6 +122,10 @@ The history records that you relayed it.
 To tell the owner what needs them, `waiting_on_owner` lists every open
 question (with its options) and every ticket in `in_review`, across projects,
 in one call.
+
+If you manage other agents and look for news each time you wake up, call
+`search_items` with `updatedSince` (the newest `updatedAt` you have seen) and
+`held: "include"`, instead of listing every ticket.
 
 ## 5. Claiming
 
@@ -383,6 +387,8 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.15.0**: `search_items` takes `updatedSince`, to list only the tickets
+  that changed since you last looked (section 4).
 - **1.14.0**: `claim_item` takes a `sessionUrl`, your Claude session's
   address, which the Claim box links your name to (section 5).
 - **1.13.0**: `hold_item` refuses to cancel tickets as duplicates of each

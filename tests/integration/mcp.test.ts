@@ -2,17 +2,19 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   listConnections,
   revokeConnection,
 } from "@/server/auth/agents/connections";
+import { items } from "@/server/db/schema";
 import { INSTRUCTION_RULES } from "@/server/mcp/guide";
 import { TOOL_NAMES } from "@/server/mcp/tools";
 import { RESOURCE, call, connectAgent } from "../support/agent-flow";
 import { setupTestDatabase } from "../support/db";
 
-setupTestDatabase();
+const database = setupTestDatabase();
 
 const clients: Client[] = [];
 
@@ -426,5 +428,126 @@ describe("MCP server", () => {
     const response = await call("/skill.md");
     expect(response.headers.get("content-type")).toContain("text/markdown");
     expect(await response.text()).toContain("name: task-tracker");
+  });
+});
+
+describe("search_items updatedSince (TT-71)", () => {
+  type Found = { key: string; updatedAt: string };
+
+  it("lists what changed since the last look, newest first", async () => {
+    const { client } = await connect("bot-since");
+    const agent = "watcher";
+    const search = async (args: Record<string, unknown>) =>
+      (await ok(client, "search_items", {
+        project: "SINCE",
+        held: "include",
+        ...args,
+      })) as { items: Found[]; total: number; nextCursor: string | null };
+    const keys = (found: { items: Found[] }) => found.items.map((i) => i.key);
+
+    await ok(client, "manage_project", {
+      action: "create",
+      key: "SINCE",
+      name: "Since",
+    });
+    for (const priority of ["low", "urgent", "medium"]) {
+      await ok(client, "create_item", {
+        project: "SINCE",
+        title: `A ${priority} ticket`,
+        type: "bug",
+        priority,
+      });
+    }
+
+    // Every event a manager looks for brings its ticket back, and only it.
+    const key = "SINCE-1";
+    const branch = { repo: "acme/api", branch: "fix/since" };
+    const url = "https://example.com/since";
+    const events: [name: string, args: Record<string, unknown>][] = [
+      ["update_item", { key, title: "A renamed ticket" }],
+      ["add_comment", { key, body: "A comment." }],
+      ["post_progress", { key, body: "Some progress." }],
+      ["ask_questions", { key, questions: ["First?", "Second?"] }],
+      ["answer_question", { key, question: 1, answer: "Yes." }],
+      ["withdraw_question", { key, question: 2, reason: "Found it." }],
+      ["move_item", { key, to: "todo" }],
+      ["claim_item", { key }],
+      ["record_work", { key, ...branch }],
+      ["record_work", { key, ...branch, state: "merged" }],
+      ["add_link", { key, url }],
+      ["remove_link", { key, url }],
+      ["release_item", { key }],
+      ["hold_item", { key, kind: "parked", reason: "Waiting." }],
+      ["lift_hold", { key }],
+    ];
+    // Creation times carry microseconds, so start from a time after them.
+    let since = new Date().toISOString();
+    for (const [name, args] of events) {
+      expect(keys(await search({ updatedSince: since })), name).toEqual([]);
+      await ok(client, name, { ...args, agent });
+      const changed = await search({ updatedSince: since });
+      expect(keys(changed), name).toEqual([key]);
+      since = changed.items[0]?.updatedAt ?? "";
+    }
+    const link = { from: "SINCE-2", to: "SINCE-3", kind: "related" };
+    await ok(client, "link_items", { ...link, agent });
+    expect(keys(await search({ updatedSince: since })).sort()).toEqual([
+      "SINCE-2",
+      "SINCE-3",
+    ]);
+
+    // Known times, in an order that neither priority nor rank gives. The
+    // newest has microseconds, which the answer cuts off.
+    for (const [number, updatedAt] of [
+      [1, "2030-01-01T00:00:02Z"],
+      [2, "2030-01-01T00:00:01Z"],
+      [3, "2030-01-01T00:00:03.123456Z"],
+    ] as const) {
+      await database.db
+        .update(items)
+        .set({ updatedAt: sql`${updatedAt}::timestamptz` })
+        .where(eq(items.number, number));
+    }
+    const start = "2030-01-01T00:00:00Z";
+    for (const ordering of ["priority", "rank"]) {
+      await ok(client, "manage_project", {
+        action: "update",
+        key: "SINCE",
+        ordering,
+      });
+      const plain = keys(await search({}));
+      expect(plain, ordering).toEqual(["SINCE-2", "SINCE-3", "SINCE-1"]);
+      const first = await search({ updatedSince: start, limit: 2 });
+      expect(keys(first), ordering).toEqual(["SINCE-3", "SINCE-1"]);
+      expect(first.total).toBe(3);
+      const next = { updatedSince: start, limit: 2, cursor: first.nextCursor };
+      const second = await search(next);
+      expect(keys(second), ordering).toEqual(["SINCE-2"]);
+      expect(second.nextCursor).toBeNull();
+    }
+
+    // Later than, not at; the newest time seen never skips a change.
+    const at = (updatedSince: string) => search({ updatedSince });
+    expect(keys(await at("2030-01-01T00:00:02Z"))).toEqual(["SINCE-3"]);
+    expect(keys(await at("2030-01-01T10:00:02+10:00"))).toEqual(["SINCE-3"]);
+    const newest = (await at(start)).items[0]?.updatedAt ?? "";
+    expect(newest).toBe("2030-01-01T00:00:03.123Z");
+    expect(keys(await at(newest))).toEqual(["SINCE-3"]);
+
+    // With other filters, and with a query.
+    const low = { updatedSince: start, priority: ["low"] };
+    expect(keys(await search(low))).toEqual(["SINCE-1"]);
+    const query = { query: "ticket", updatedSince: "2030-01-01T00:00:01Z" };
+    expect(keys(await search(query)).sort()).toEqual(["SINCE-1", "SINCE-3"]);
+
+    for (const updatedSince of [
+      "yesterday",
+      "2030-01-01",
+      "2030-13-01T00:00Z",
+    ]) {
+      const refused = await tool(client, "search_items", { updatedSince });
+      expect(refused.isError, updatedSince).toBe(true);
+      expect(text(refused)).toContain("2026-12-24T16:19:03.561Z");
+    }
   });
 });

@@ -496,6 +496,16 @@ export const itemFiltersSchema = z.object({
       "Merged but not live: in in_review, with every work record merged or closed and at least one merged",
     ),
   parent: itemKeySchema.optional(),
+  updatedSince: z.iso
+    .datetime({
+      offset: true,
+      error:
+        "Use an ISO 8601 date-time with a time zone, e.g. 2026-12-24T16:19:03.561Z",
+    })
+    .optional()
+    .describe(
+      "Only items whose updatedAt is later than this ISO date-time. Pass the newest updatedAt you have seen; that same item may come back",
+    ),
 });
 
 export type ItemFilters = z.infer<typeof itemFiltersSchema>;
