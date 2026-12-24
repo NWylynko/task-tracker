@@ -21,11 +21,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  // Half the CPUs locally, as the app needs the rest. Unlike "50%", which counts the
-  // host's cores, availableParallelism() respects a container's CPU limit (TT-30).
-  workers: process.env.CI
-    ? 2
-    : Math.max(1, Math.floor(availableParallelism() / 2)),
+  // Half the CPUs, as the app needs the rest: 2 on CI's runner. Unlike "50%", which counts
+  // the host's cores, availableParallelism() respects a container's CPU limit (TT-30).
+  workers: Math.max(1, Math.floor(availableParallelism() / 2)),
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   timeout: process.env.CI ? 60_000 : 30_000,
   expect: { timeout: 10_000 },
