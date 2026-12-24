@@ -489,12 +489,15 @@ describe("search_items updatedSince (TT-71)", () => {
       expect(keys(changed), name).toEqual([key]);
       since = changed.items[0]?.updatedAt ?? "";
     }
-    const link = { from: "SINCE-2", to: "SINCE-3", kind: "related" };
-    await ok(client, "link_items", { ...link, agent });
-    expect(keys(await search({ updatedSince: since })).sort()).toEqual([
-      "SINCE-2",
-      "SINCE-3",
-    ]);
+    // A relation is a change to both its tickets, added or removed (TT-72).
+    const link = { from: "SINCE-2", to: "SINCE-3", kind: "blocks" };
+    for (const name of ["link_items", "unlink_items"]) {
+      expect(keys(await search({ updatedSince: since })), name).toEqual([]);
+      await ok(client, name, { ...link, agent });
+      const changed = await search({ updatedSince: since });
+      expect(keys(changed).sort(), name).toEqual(["SINCE-2", "SINCE-3"]);
+      since = changed.items[0]?.updatedAt ?? "";
+    }
 
     // Known times, in an order that neither priority nor rank gives. The
     // newest has microseconds, which the answer cuts off.

@@ -183,6 +183,7 @@ export async function unlinkItems(
 ): Promise<{ from: string; to: string; kind: RelationKind; removed: boolean }> {
   const input = parseInput(linkItemsInput, raw);
   return mutation(async (ctx) => {
+    await lockLinks(ctx.tx);
     const from = await findItemId(ctx.tx, input.from);
     const to = await findItemId(ctx.tx, input.to);
     const matches =
@@ -223,6 +224,7 @@ export async function unlinkItems(
       other: from.key,
     });
     for (const item of [from, to]) {
+      await touchItem(ctx.tx, item.id);
       ctx.emit({
         type: "item",
         projectKey: item.projectKey,
