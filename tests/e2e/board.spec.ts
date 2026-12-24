@@ -25,6 +25,18 @@ test("the board groups by stage and filters by search", async ({ page }) => {
     page.getByRole("link", { name: "Faster cold start" }),
   ).toBeHidden();
 
+  // So does a pasted line with a long run of dashes in it.
+  await page
+    .getByLabel("Search this project")
+    .fill(`colour ${"-".repeat(60)} scheme`);
+  await expect(page).toHaveURL(/q=colour\S*-{60}/);
+  await expect(
+    page.getByRole("link", { name: "Dark mode toggle" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Faster cold start" }),
+  ).toBeHidden();
+
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(
     page.getByRole("link", { name: "Faster cold start" }),

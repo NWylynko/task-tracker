@@ -333,6 +333,13 @@ describe("MCP server", () => {
       "MCP-1",
     );
 
+    const pasted = await ok(client, "search_items", {
+      query: `webhook ${"-".repeat(60)}`,
+    });
+    expect((pasted.items as { key: string }[]).map((i) => i.key)).toContain(
+      "MCP-1",
+    );
+
     // Holds: park freezes the stage and hides it from find_work.
     await ok(client, "hold_item", {
       key: "MCP-2",

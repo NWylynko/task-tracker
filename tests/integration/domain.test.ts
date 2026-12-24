@@ -1426,6 +1426,56 @@ describe("relations, search and finding work", () => {
     expect((await search("pay"))[0]).toBe(byTitle);
   });
 
+  it("searches pasted text with long runs of dashes in it", async () => {
+    const key = await project();
+    const both = await item(key, { title: "Fix the export, then it is done" });
+    const onlyFix = await item(key, { title: "Fix the import" });
+    const dashedTitle = await item(key, {
+      title: `Cut ${"-".repeat(40)} here`,
+    });
+    const dashedLink = await item(key, { title: "Linked" });
+    await addLink(owner, {
+      key: dashedLink,
+      url: `https://example.com/${"-".repeat(45)}`,
+    });
+
+    const search = async (query: string) =>
+      (await searchItems(database.db, { project: key, query })).items
+        .map((entry) => entry.key)
+        .sort();
+
+    for (const line of [
+      "-".repeat(30),
+      "-".repeat(40),
+      "-".repeat(150),
+      "- ".repeat(40),
+      `|${"-".repeat(40)}|`,
+      "|---".repeat(45) + "|",
+      "| --- ".repeat(30) + "|",
+      "|:-:".repeat(45) + "|",
+      "|-".repeat(60) + "|",
+      "+-".repeat(60) + "+",
+    ])
+      expect(await search(`fix ${line} done`), line).toEqual([both]);
+
+    // Only dashes: no words, so just the plain match on titles and links.
+    expect(await search("-".repeat(40))).toEqual([dashedTitle, dashedLink]);
+    expect(await search("-".repeat(45))).toEqual([dashedLink]);
+    expect(await search("- ".repeat(40))).toEqual([]);
+    expect(await search("|---".repeat(45))).toEqual([]);
+
+    // The search syntax keeps working, also next to a run of dashes.
+    expect(await search("fix -done")).toEqual([onlyFix]);
+    expect(await search('fix -"it is done"')).toEqual([onlyFix]);
+    expect(await search(`fix ${"-".repeat(40)} export -import`)).toEqual([
+      both,
+    ]);
+    expect(await search('"fix the import"')).toEqual([onlyFix]);
+    expect(await search('"import the fix"')).toEqual([]);
+    expect(await search("export OR import")).toEqual([both, onlyFix]);
+    expect(await search("--import")).toEqual([onlyFix]);
+  });
+
   it("groups the board by stage and hides old Live items", async () => {
     const key = await project();
     await item(key);
