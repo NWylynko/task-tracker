@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -587,6 +588,8 @@ function filterConditions(filters: ItemFilters): SQL[] {
     conditions.push(
       filters.readyToDeploy ? isReadyToDeploy : sql`not ${isReadyToDeploy}`,
     );
+  if (filters.updatedSince)
+    conditions.push(gt(items.updatedAt, new Date(filters.updatedSince)));
   if (filters.parent) {
     const { projectKey, number } = parseItemKey(filters.parent);
     const parent = alias(items, "parent_item");
@@ -664,17 +667,21 @@ export async function searchItems(
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(where);
+  const order =
+    filters.updatedSince && !rank
+      ? [desc(items.updatedAt), desc(items.id)]
+      : [
+          ...(rank ? [desc(rank)] : []),
+          ...(filters.project ? [RANK_ORDER] : []),
+          asc(PRIORITY_ORDER),
+          desc(items.updatedAt),
+        ];
   const rows = await tx
     .select(baseItemColumns)
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(where)
-    .orderBy(
-      ...(rank ? [desc(rank)] : []),
-      ...(filters.project ? [RANK_ORDER] : []),
-      asc(PRIORITY_ORDER),
-      desc(items.updatedAt),
-    )
+    .orderBy(...order)
     .limit(limit)
     .offset(offset);
   const total = totalRow?.value ?? 0;
