@@ -11,6 +11,7 @@ import {
 } from "testcontainers";
 import type { TestProject } from "vitest/node";
 import { runMigrations } from "../../scripts/migrate";
+import { POSTGRES_IMAGE } from "../support/postgres";
 import { DEV_S3, ensureBucket } from "../support/s3";
 
 export const TEMPLATE_DATABASE = "tracker_test_template";
@@ -42,9 +43,7 @@ export default async function setup(project: TestProject) {
   let adminUrl = process.env.TEST_DATABASE_URL;
   let s3Endpoint = process.env.TEST_S3_ENDPOINT;
   const [postgresContainer, s3Container] = await Promise.all([
-    adminUrl
-      ? undefined
-      : new PostgreSqlContainer("postgres:18-alpine").start(),
+    adminUrl ? undefined : new PostgreSqlContainer(POSTGRES_IMAGE).start(),
     s3Endpoint
       ? undefined
       : new GenericContainer(DEV_S3.image)

@@ -73,6 +73,23 @@ describe("ci.yml", () => {
   });
 });
 
+describe("dev-image.yml", () => {
+  const source =
+    workflows.find(({ name }) => name === "dev-image.yml")?.source ?? "";
+
+  it("publishes only on main, and only the image that passed", () => {
+    const jobs = jobsOf(source);
+    const build = jobs.get("dev-image") ?? "";
+    expect(build).toContain("dev-image/smoke-test ");
+    expect(build).not.toMatch(/push=|login|secrets\.|github\.token/);
+    expect(build).not.toContain("continue-on-error");
+    const publish = jobs.get("publish-dev-image") ?? "";
+    expect(publish).toContain("    needs: dev-image\n");
+    expect(publish).toContain(ONLY_ON_MAIN);
+    expect(publish).not.toContain("actions/checkout");
+  });
+});
+
 describe("workflow-guard.yml", () => {
   it("is the only pull_request_target workflow, and never runs PR code", () => {
     const targets = workflows.filter(({ source }) =>
