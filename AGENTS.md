@@ -27,7 +27,7 @@ A reader (the review agent's Cloudflare service token) sees every page and must 
 
 ## Stopping
 
-On SIGTERM Next.js waits for every open request, and the pod is killed after 30 s. A route that holds a request open until something happens (a stream, a long poll) must end on `stoppingSignal()` from `src/server/stopping.ts` and send `connection: close`. A request that is doing work ignores the signal and finishes.
+On SIGTERM Next.js waits for every open request, and the pod is killed after 30 s. A route that holds a request open until something happens (a stream, a long poll) must end on `stoppingSignal()` from `src/server/stopping.ts` and send `connection: close`. A request that is doing work ignores the signal and finishes. `listenForStop()` there closes the connections Node would leave open.
 
 ## CI rules
 
