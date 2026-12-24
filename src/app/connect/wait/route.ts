@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ConnectError, waitForApproval } from "@/server/auth/agents/approvals";
 import { logger } from "@/server/logger";
+import { stoppingSignal } from "@/server/stopping";
 
 const approvalId = z.uuid();
 
@@ -8,6 +9,7 @@ const approvalId = z.uuid();
  * Long-poll from /connect: answers when the owner approves or denies the
  * code, when it expires, or after 50 s (the page asks again). An approval
  * comes back with the URL that returns the agent its authorization code.
+ * A server told to stop answers "pending" early, so the page asks another.
  */
 export async function GET(request: Request) {
   const id = approvalId.safeParse(
@@ -20,8 +22,15 @@ export async function GET(request: Request) {
     );
   }
   try {
-    const result = await waitForApproval(id.data, request.signal);
-    return Response.json(result, { headers: { "cache-control": "no-store" } });
+    const result = await waitForApproval(
+      id.data,
+      AbortSignal.any([request.signal, stoppingSignal()]),
+    );
+    return Response.json(result, {
+      // Not kept for another request: the page would ask this server again
+      // while it stops.
+      headers: { "cache-control": "no-store", connection: "close" },
+    });
   } catch (error) {
     if (error instanceof ConnectError) {
       return Response.json(

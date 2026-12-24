@@ -70,6 +70,27 @@ function text(result: ToolResult): string {
 }
 
 describe("MCP server", () => {
+  it("ends a client's change stream at once, so none holds up a stop (TT-62)", async () => {
+    const { accessToken } = await connectAgent("bot-listening");
+    const client = new Client(
+      { name: "listening-agent", version: "1.0.0" },
+      { versionNegotiation: { mode: "auto" } },
+    );
+    clients.push(client);
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(RESOURCE), {
+        fetch: (url, init) => call(url, init),
+        requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
+      }),
+    );
+    const subscription = await client.listen({
+      toolsListChanged: true,
+      promptsListChanged: true,
+      resourcesListChanged: true,
+    });
+    expect(await subscription.closed).toBe("graceful");
+  });
+
   it("introduces itself: instructions, tools, resources and prompts", async () => {
     const { client } = await connect("bot-intro");
     const instructions = client.getInstructions() ?? "";
