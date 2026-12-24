@@ -600,8 +600,16 @@ function filterConditions(filters: ItemFilters): SQL[] {
   return conditions;
 }
 
+/**
+ * Two or more dashes with no word or quote between them ("-----", "- - -",
+ * "|---|:-:|"): a line in pasted text, not an exclusion.
+ */
+const DASH_LINE = /-(?:[^\p{L}\p{N}"-]*-)+/gu;
+
 function textMatch(query: string) {
-  const tsquery = sql`websearch_to_tsquery('english', ${query})`;
+  // Postgres reads each dash as a nested "not", and fails at about 40 of them.
+  const words = query.replace(DASH_LINE, " ");
+  const tsquery = sql`websearch_to_tsquery('english', ${words})`;
   const like = `%${escapeLike(query)}%`;
   const conditions: SQL[] = [
     sql`${items.search} @@ ${tsquery}`,
@@ -613,7 +621,7 @@ function textMatch(query: string) {
     // External links: by words in the URL or title, or any part of the URL
     // ("TASK-260", or the whole Linear URL).
     sql`exists (select 1 from ${itemLinks} where ${itemLinks.itemId} = ${items.id}
-      and (${itemLinks.search} @@ websearch_to_tsquery('simple', ${query})
+      and (${itemLinks.search} @@ websearch_to_tsquery('simple', ${words})
         or ${itemLinks.url} ilike ${like} or ${itemLinks.title} ilike ${like}))`,
   ];
   let exactKey: SQL = sql`false`;
