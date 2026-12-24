@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { ATTACHMENT_CONTENT_TYPES } from "@/lib/attachment-types";
 import { checkFile, UploadError, uploadFile } from "@/lib/upload-client";
@@ -105,7 +106,9 @@ export function useAttachmentUploads({
 
   /**
    * Sets the text and the cursor (or selection) together: on its own, new
-   * text moves the cursor to the end.
+   * text moves the cursor to the end. React renders it right away: a live
+   * update it is already rendering would otherwise put the old text back
+   * first, and the cursor with it.
    */
   function write(
     element: HTMLTextAreaElement,
@@ -114,8 +117,10 @@ export function useAttachmentUploads({
     selectionEnd = selectionStart,
   ) {
     element.value = next;
+    flushSync(() => {
+      onChange(next);
+    });
     element.setSelectionRange(selectionStart, selectionEnd);
-    onChange(next);
   }
 
   function insertAtCursor(element: HTMLTextAreaElement, text: string) {

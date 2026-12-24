@@ -335,3 +335,122 @@ for (const width of [1280, 390]) {
     await expectText(edit, "Posted text\n[edited.png]\n");
   });
 }
+
+declare global {
+  interface Window {
+    /** Set by `pausableReact`. */
+    reactPause: { armed: boolean; resume?: () => Promise<void> };
+  }
+}
+
+/**
+ * Lets a test stop React halfway through its next render (`armed`). React asks
+ * the clock whether to give the browser a turn, then posts itself a message to
+ * go on: the clock runs fast until it does, and the message is kept until
+ * `resume`, which waits until React has nothing left to do.
+ */
+async function pausableReact(page: Page) {
+  await page.addInitScript(() => {
+    const pause: Window["reactPause"] = { armed: false };
+    window.reactPause = pause;
+    let skipped = 0;
+    let posts = 0;
+    const now = performance.now.bind(performance);
+    performance.now = () => {
+      if (pause.armed) skipped += 1;
+      return now() + skipped;
+    };
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const post = MessagePort.prototype.postMessage;
+    const turn = new MessageChannel();
+    const nextTurn = () =>
+      new Promise<void>((resolve) => {
+        turn.port1.onmessage = () => {
+          resolve();
+        };
+        post.call(turn.port2, null);
+      });
+    MessagePort.prototype.postMessage = function (
+      this: MessagePort,
+      message: unknown,
+    ) {
+      posts += 1;
+      // Posted while handling the last one: React isn't finished.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      if (pause.armed && window.event?.type === "message") {
+        pause.armed = false;
+        pause.resume = async () => {
+          post.call(this, message);
+          let before: number;
+          do {
+            before = posts;
+            await nextTurn();
+          } while (posts > before);
+        };
+        return;
+      }
+      post.call(this, message);
+    };
+  });
+}
+
+test("text typed after an upload stays at the cursor when a live update renders meanwhile", async ({
+  page,
+  context,
+}) => {
+  await pausableReact(page);
+  const itemKey = await openNewItem(page, "Upload during a live update");
+  await expect(page.getByTestId("live-status")).toHaveAttribute(
+    "data-state",
+    "live",
+  );
+  const box = commentBox(page);
+  await box.click();
+  await page.keyboard.type("one\ntwo");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("End");
+
+  let finishUpload = () => {};
+  const held = new Promise<void>((resolve) => {
+    finishUpload = resolve;
+  });
+  await page.route("**/api/uploads/*", async (route) => {
+    if (route.request().method() === "PUT") await held;
+    await route.fallback();
+  });
+  await pick(page, [
+    { name: "shot.png", mimeType: "image/png", buffer: Buffer.from(TINY_PNG) },
+  ]);
+  await expect(box).toHaveValue(/Uploading shot\.png/);
+  await box.focus();
+  await page.keyboard.type("mid");
+
+  // A comment made elsewhere refreshes the page; the upload finishes while
+  // React is still rendering that.
+  await page.route(`**/${itemKey}?*`, async (route) => {
+    const headers = route.request().headers();
+    if (!headers.rsc || headers["next-router-prefetch"]) {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    await page.evaluate(() => {
+      window.reactPause.armed = true;
+    });
+    await route.fulfill({ response });
+  });
+  const elsewhere = await context.newPage();
+  await elsewhere.goto(`/${itemKey}`);
+  await commentBox(elsewhere).fill("From another tab");
+  await elsewhere.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.waitForFunction(() => window.reactPause.resume !== undefined);
+  await page.unroute(`**/${itemKey}?*`);
+  finishUpload();
+  await expect(box).toHaveValue(/!\[shot\.png\]\(\/attachments\/.*\)\nmidtwo$/);
+  await page.evaluate(() => window.reactPause.resume?.());
+
+  await page.keyboard.type("dle ");
+  await expect(box).toHaveValue(
+    /^one\n!\[shot\.png\]\(\/attachments\/[0-9a-f-]{36}\)\nmiddle two$/,
+  );
+});
