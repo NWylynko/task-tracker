@@ -1,14 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { rm } from "node:fs/promises";
 import postgres from "postgres";
 import { afterAll, beforeAll, expect, inject, it } from "vitest";
 import { runMigrations } from "../../scripts/migrate";
+import { MIGRATIONS, migrationsBefore } from "../support/migrations";
 
 /** TT-41: existing records that differ only in their repo's case. */
 
-const MIGRATIONS = path.resolve(import.meta.dirname, "../../drizzle");
 const name = `tracker_test_${randomBytes(6).toString("hex")}`;
 const adminUrl = inject("adminDatabaseUrl");
 const url = Object.assign(new URL(adminUrl), {
@@ -23,18 +21,7 @@ beforeAll(async () => {
   await admin.unsafe(`CREATE DATABASE ${name}`);
   await admin.end();
   // The migrations up to the one under test.
-  before = await mkdtemp(path.join(tmpdir(), "migrations-"));
-  await cp(MIGRATIONS, before, { recursive: true });
-  const file = path.join(before, "meta", "_journal.json");
-  const journal = JSON.parse(await readFile(file, "utf8")) as {
-    entries: { tag: string }[];
-  };
-  const at = journal.entries.findIndex(
-    (entry) => entry.tag === "0012_repo_any_case",
-  );
-  expect(at).toBeGreaterThan(0);
-  journal.entries = journal.entries.slice(0, at);
-  await writeFile(file, JSON.stringify(journal));
+  before = await migrationsBefore("0012_repo_any_case");
   await runMigrations(url, before);
   sql = postgres(url, quiet);
 });

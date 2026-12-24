@@ -99,9 +99,23 @@ passes; pin a digest in production.
 
 ### 1. Database
 
-Create a database and a user that owns it. Migrations run from the image
-before each release (in Kubernetes, as an init container), so there is
-nothing else to set up. Back the database up as you would any Postgres.
+Create a database with a UTF-8 locale, and a user that owns it:
+
+```sql
+create user tracker password '…';
+create database tracker owner tracker template template0 encoding 'UTF8' locale 'C.utf8';
+```
+
+Any UTF-8 locale works, such as `en_US.utf8`. `C` and `POSIX`, the default of
+some Postgres installs, don't: their `lc_ctype` knows only ASCII letters, so
+search misses words next to characters such as `—` and `“`. A database's
+locale can't be changed later, so the first migration stops if it is wrong. An
+install that already runs on such a database only gets a warning in the
+migration's log; to fix it, restore a dump into a new database.
+
+Migrations run from the image before each release (in Kubernetes, as an init
+container), so there is nothing else to set up. Back the database up as you
+would any Postgres.
 
 ### 2. Configuration
 
