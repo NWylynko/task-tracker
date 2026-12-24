@@ -19,6 +19,13 @@ ENV COREPACK_HOME=/opt/corepack \
     PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     PLAYWRIGHT_SKIP_BROWSER_GC=1
 
+# Déjà vu, which remembers the tests that passed on a commit. Update the version and the checksum
+# together: both are in the release's SHA256SUMS on https://github.com/NWylynko/deja-vu/releases.
+ARG DEJAVU_VERSION=0.3.0
+ARG DEJAVU_SHA256=746072a0d88a9e45ab024add324b6fe20d67c47d5542d3f82c4ccac29faf4e23
+ADD --checksum=sha256:${DEJAVU_SHA256} --chmod=755 https://github.com/NWylynko/deja-vu/releases/download/v${DEJAVU_VERSION}/dejavu-linux-x64 /usr/local/bin/dejavu
+RUN test "$(dejavu version)" = "$DEJAVU_VERSION"
+
 # Both folders belong to node, so that a workspace can add a version that isn't in the image yet.
 RUN test "$(node --version)" = "v$NODE_VERSION" \
  && corepack enable pnpm \
