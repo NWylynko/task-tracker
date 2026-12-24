@@ -2,7 +2,7 @@
 # and `pnpm storage:init`.
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     environment:
       POSTGRES_USER: tracker
       POSTGRES_PASSWORD: tracker
@@ -21,7 +21,7 @@ services:
   # objects as files in a volume. The keys are throwaway dev-only values,
   # shared with CI and the tests (tests/support/s3.ts); never reuse them.
   s3:
-    image: versity/versitygw:v1.12.0
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     environment:
       VGW_BACKEND: posix
       VGW_BACKEND_ARG: /data

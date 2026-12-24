@@ -33,8 +33,23 @@ On SIGTERM Next.js waits for every open request, and the pod is killed after 30 
 
 Agents write the pull requests and they merge on green checks, so CI treats every PR as untrusted. `tests/unit/workflows.test.ts` checks the first three rules.
 
-- **Permissions:** each workflow sets `permissions: {}`, and each job declares only what it needs. A job that can run for a PR never gets a `write` permission. Pushing an image is `publish` and `promote` in `ci.yml`, which run only on `main`.
+- **Permissions:** each workflow sets `permissions: {}`, and each job declares only what it needs. A job that can run for a PR never gets a `write` permission. Pushing an image is `publish` and `promote` in `ci.yml` and `publish-dev-image` in `dev-image.yml`, which run only on `main`.
 - **Pinned actions:** `uses:` takes a full commit SHA with its tag in a comment (`owner/repo@<sha> # v1.2.3`). Dependabot updates them weekly.
 - **`pull_request_target`:** only `workflow-guard.yml` uses it, and it must never check out or run a PR's code.
 - **CI changes need a review:** a PR that touches `.github/` or `.gitleaks*` fails `workflows-reviewed` until its reviewer adds the `workflows-reviewed` label. Don't add it to your own PR. The label stays on when you push again, so if you change those files after the review, take it off and ask for another.
 - **Secrets:** the gitleaks check scans every commit on every branch, and `gitleaks:allow` comments don't count. If it finds a real secret, removing it in a later commit isn't enough: tell the owner so it can be revoked.
+
+## The dev image
+
+`dev-image/` is ADM's coding image with the Node, pnpm and browser the checks need. To try a change to it, commit, then:
+
+```sh
+docker build -t task-tracker-dev dev-image
+dev-image/smoke-test task-tracker-dev   # every check, as a new workspace would run it
+```
+
+`dev-image.yml` does the same on a pull request that changes it. After the merge it publishes the image that passed as `ghcr.io/nwylynko/task-tracker-dev`, tagged `latest` and `sha-<commit>`. The image is public: never build it with a secret.
+
+- **Versions:** `tests/unit/versions.test.ts` compares every version that is written in more than one place: Node, pnpm, Playwright, Postgres and versitygw.
+- **Updating Playwright takes two pull requests:** first add its version to `PLAYWRIGHT_VERSIONS`, then, once `main` has published that image, change the lockfile. Remove the old version later.
+- **Rebuild it when the cluster moves to another ADM release,** because workspaces on it otherwise get the old agent runtime and Claude Code. That is the `FROM` line.
