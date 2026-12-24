@@ -60,6 +60,14 @@ spec:
             - secretRef:
                 name: task-tracker
           securityContext: *containerSecurity
+          # A stopping pod still gets new requests for a moment, until every
+          # node has taken it out of the Service. The app closes its port as
+          # soon as it is told to stop, so without this wait those requests are
+          # refused. It counts towards terminationGracePeriodSeconds.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
           startupProbe:
             httpGet:
               path: /healthz
