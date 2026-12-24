@@ -39,6 +39,7 @@ const MAIN_OR_A_RELEASE =
  */
 const DEJAVU_LOGIN = new Map([
   ["ci.yml verify", ["contents: read", "id-token: write"]],
+  ["ci.yml e2e", ["contents: read", "id-token: write"]],
   [
     "release.yml tests",
     ["contents: read", "packages: write", "id-token: write"],
@@ -135,20 +136,23 @@ describe("ci.yml", () => {
     }
   });
 
-  it("shows Déjà vu's login only to the step that runs the tests", () => {
-    const [, list = ""] = (jobsOf(ci).get("verify") ?? "").split(
-      /^ {4}steps:\n/m,
-    );
-    const steps = list.split(/^ {6}- /m).slice(1);
-    const commands = steps.filter((step) => /^(?: {8})?run: /m.test(step));
-    expect(commands).toHaveLength(2);
-    for (const step of commands) {
-      if (step.startsWith("run: pnpm run ci verify\n")) continue;
-      expect(step).toContain(
-        "shell: env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN bash -e {0}\n",
+  it.each(["verify", "e2e"])(
+    "shows Déjà vu's login only to the step that runs the tests: %s",
+    (name) => {
+      const [, list = ""] = (jobsOf(ci).get(name) ?? "").split(
+        /^ {4}steps:\n/m,
       );
-    }
-  });
+      const steps = list.split(/^ {6}- /m).slice(1);
+      const commands = steps.filter((step) => /^(?: {8})?run: /m.test(step));
+      expect(commands).toHaveLength(2);
+      for (const step of commands) {
+        if (step.startsWith(`run: pnpm run ci ${name}\n`)) continue;
+        expect(step).toContain(
+          "shell: env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN bash -e {0}\n",
+        );
+      }
+    },
+  );
 
   it("scans for secrets on every run", () => {
     const secrets = jobsOf(ci).get("secrets") ?? "";

@@ -15,8 +15,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 /**
  * Only a pull request and a workspace may leave out tests that Déjà vu knows
  * have passed. Everything else, such as main and a release, runs every test.
- * Runs the real scripts/ci.ts, with stand-ins for `pnpm` and `scripts/dejavu`
- * that write down each command and which logins it was given.
+ * Runs the real scripts/ci.ts, with stand-ins for `pnpm`, `git` and
+ * `scripts/dejavu` that write down each command and which logins it was given.
  */
 
 const CI = path.resolve(import.meta.dirname, "../../scripts/ci.ts");
@@ -25,12 +25,17 @@ const LOGINS = {
   ACTIONS_ID_TOKEN_REQUEST_URL: "https://login.invalid/?job=1",
   ACTIONS_ID_TOKEN_REQUEST_TOKEN: "stand-in",
 };
-const CHECK = "dejavu check --suites unit,integration";
-const tests = (option = "") =>
-  ["unit", "integration"].map(
-    (suite) =>
-      `pnpm exec scripts/dejavu run --suite ${suite} ${option}-- vitest run --project ${suite}`,
-  );
+const COMMANDS = {
+  unit: "vitest run --project unit",
+  integration: "vitest run --project integration",
+  e2e: "playwright test",
+};
+type Suite = keyof typeof COMMANDS;
+const SUITES = Object.keys(COMMANDS) as Suite[];
+const check = (suite: Suite) => `dejavu check --suites ${suite}`;
+const runs = (suite: Suite, option = "") =>
+  `pnpm exec scripts/dejavu run --suite ${suite} ${option}-- ${COMMANDS[suite]}`;
+const INSTALL = "pnpm install --frozen-lockfile";
 
 let folder: string;
 beforeEach(() => {
@@ -53,21 +58,32 @@ function standIn(file: string, name: string, end = "") {
   chmodSync(target, 0o755);
 }
 
-/** Runs `pnpm run ci verify`, and gives each command with the logins it saw. */
-function runCi(event: Record<string, string>, dejavuEnd = "echo run") {
-  standIn("bin/pnpm", "pnpm");
+/** Runs `pnpm run ci`, and gives each command with the logins it saw. */
+function runCi(
+  event: Record<string, string>,
+  dejavuEnd = "echo run",
+  { part = "", pnpmEnd = "" } = {},
+) {
+  standIn("bin/pnpm", "pnpm", pnpmEnd);
+  standIn("bin/git", "git", `cat "${folder}/code" 2>/dev/null || true`);
   standIn("scripts/dejavu", "dejavu", dejavuEnd);
-  const { status } = spawnSync(process.execPath, [CI, "verify"], {
-    cwd: folder,
-    env: {
-      NODE_ENV: "test",
-      PATH: `${folder}/bin:${process.env.PATH ?? ""}`,
-      TEST_DATABASE_URL: "postgres://unused.invalid/unused",
-      TEST_S3_ENDPOINT: "http://unused.invalid",
-      ...LOGINS,
-      ...event,
+  const { status } = spawnSync(
+    process.execPath,
+    [CI, ...(part ? [part] : [])],
+    {
+      cwd: folder,
+      env: {
+        NODE_ENV: "test",
+        PATH: `${folder}/bin:${process.env.PATH ?? ""}`,
+        TEST_DATABASE_URL: "postgres://unused.invalid/unused",
+        TEST_S3_ENDPOINT: "http://unused.invalid",
+        E2E_DATABASE_URL: "postgres://unused.invalid/unused_e2e",
+        E2E_S3_ENDPOINT: "http://unused.invalid",
+        ...LOGINS,
+        ...event,
+      },
     },
-  });
+  );
   const log = path.join(folder, "log");
   const lines = existsSync(log)
     ? readFileSync(log, "utf8").trim().split("\n")
@@ -95,8 +111,10 @@ describe("pnpm run ci", () => {
     const { status, commands } = runCi(event, "echo failed; exit 1");
     expect(status).toBe(0);
     const names = commands.map(({ command }) => command);
-    expect(names).toEqual(expect.arrayContaining(tests("--no-skip ")));
-    expect(names).not.toContain(CHECK);
+    expect(names).toEqual(
+      expect.arrayContaining(SUITES.map((suite) => runs(suite, "--no-skip "))),
+    );
+    expect(names.join("\n")).not.toContain("dejavu check");
     for (const { command, logins } of commands) {
       expect(logins, command).toEqual([]);
     }
@@ -108,23 +126,69 @@ describe("pnpm run ci", () => {
   ])("in %s gives a login only to what asks Déjà vu", (_, event) => {
     const { status, commands } = runCi(event);
     expect(status).toBe(0);
-    const asks = [CHECK, ...tests()];
+    const asks = [...SUITES.map(check), ...SUITES.map((suite) => runs(suite))];
     for (const { command, logins } of commands) {
       expect(logins, command).toEqual(
         asks.includes(command) ? Object.keys(LOGINS) : [],
       );
     }
     expect(commands.map(({ command }) => command)).toEqual(
-      expect.arrayContaining([...asks, "pnpm install --frozen-lockfile"]),
+      expect.arrayContaining([...asks, INSTALL]),
     );
   });
 
-  it("stops before it installs anything when a test already failed on this commit", () => {
+  it.each(SUITES)(
+    "stops before it installs anything when a test of %s already failed on this commit",
+    (failed) => {
+      const { status, commands } = runCi(
+        github("pull_request", "refs/pull/1/merge"),
+        `case "$*" in *${failed}) echo failed; exit 1;; *) echo passed;; esac`,
+      );
+      expect(status).toBe(1);
+      expect(commands.map(({ command }) => command)).toEqual(
+        SUITES.slice(0, SUITES.indexOf(failed) + 1).map(check),
+      );
+    },
+  );
+
+  it("installs and builds nothing for browser tests that all passed on this commit", () => {
     const { status, commands } = runCi(
       github("pull_request", "refs/pull/1/merge"),
-      "echo failed; exit 1",
+      "echo passed",
+      { part: "e2e" },
     );
+    expect(status).toBe(0);
+    expect(commands.map(({ command }) => command)).toEqual([check("e2e")]);
+  });
+
+  it.each([
+    ["something has to run", "echo run"],
+    ["Déjà vu gives no answer", "exit 0"],
+    ["Déjà vu says something else", "echo passed; echo run"],
+  ])("builds the app before the browser tests when %s", (_, answer) => {
+    const { status, commands } = runCi(
+      github("pull_request", "refs/pull/1/merge"),
+      answer,
+      { part: "e2e" },
+    );
+    expect(status).toBe(0);
+    const names = commands.map(({ command }) => command);
+    expect(names.filter((name) => !name.startsWith("git "))).toEqual([
+      check("e2e"),
+      INSTALL,
+      "pnpm build",
+      runs("e2e"),
+    ]);
+  });
+
+  it("doesn't test a build of other code: the commit changed during the build", () => {
+    const { status, commands } = runCi({}, "echo run", {
+      part: "e2e",
+      pnpmEnd: `[ "$*" != build ] || echo changed > "${folder}/code"`,
+    });
     expect(status).toBe(1);
-    expect(commands.map(({ command }) => command)).toEqual([CHECK]);
+    const names = commands.map(({ command }) => command);
+    expect(names).toContain("pnpm build");
+    expect(names).not.toContain(runs("e2e"));
   });
 });

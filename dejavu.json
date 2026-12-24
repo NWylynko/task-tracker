@@ -7,6 +7,10 @@
     "integration": {
       "command": ["vitest", "run", "--project", "integration"],
       "language": "node@24.18.0"
+    },
+    "e2e": {
+      "command": ["playwright", "test"],
+      "language": "node@24.18.0"
     }
   }
 }

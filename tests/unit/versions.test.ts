@@ -67,11 +67,13 @@ describe("dejavu.json", () => {
     const { scripts } = JSON.parse(read("package.json")) as {
       scripts: Record<string, string>;
     };
-    expect(Object.keys(suites)).toEqual(["unit", "integration"]);
+    expect(Object.keys(suites)).toEqual(["unit", "integration", "e2e"]);
     for (const [suite, { command }] of Object.entries(suites)) {
-      expect(scripts[`test:${suite}`]).toBe(
-        `scripts/dejavu run --suite ${suite} -- ${command.join(" ")}`,
-      );
+      // The browser tests use a build that can be of older code. Only
+      // `pnpm run ci`, which has just made it, may save their results.
+      const dejavu =
+        suite === "e2e" ? "" : `scripts/dejavu run --suite ${suite} -- `;
+      expect(scripts[`test:${suite}`]).toBe(dejavu + command.join(" "));
     }
   });
 });
