@@ -478,14 +478,15 @@ Press <kbd>⌘K</kbd> to search, or <kbd>C</kbd> to create an item. On a ticket,
 the project's order, if you came by a direct link). Back then returns to the
 list.
 
-Checks:
+Checks. The first command runs everything CI runs; the others are its parts:
 
 ```sh
+pnpm run ci                          # starts docker compose's Postgres and S3 if needed
 pnpm lint && pnpm typecheck && pnpm format:check
 pnpm test                            # unit + integration (starts Postgres and versitygw via
                                      # Testcontainers, or set TEST_DATABASE_URL and
                                      # TEST_S3_ENDPOINT)
-pnpm exec playwright install chromium
+pnpm exec playwright install chromium  # not in the dev image, which has it
 pnpm build && pnpm test:e2e          # browser tests against the production build
                                      # (needs docker compose's Postgres and S3)
 ```

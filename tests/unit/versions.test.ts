@@ -23,13 +23,10 @@ const devImage = (argument: string) =>
   );
 
 describe("the dev image", () => {
-  it("has the production image's Node, and CI's", () => {
+  it("has the production image's Node", () => {
     const production = all("Dockerfile", /^ARG NODE_VERSION=(.+)$/gm);
     expect(production).toHaveLength(1);
     expect(devImage("NODE_VERSION")).toEqual(production);
-    expect(all(".github/workflows/ci.yml", /NODE_VERSION: (.+)$/gm)).toEqual(
-      production,
-    );
   });
 
   it("has the pnpm that package.json names", () => {

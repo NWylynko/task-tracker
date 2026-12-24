@@ -39,9 +39,15 @@ Agents write the pull requests and they merge on green checks, so CI treats ever
 - **CI changes need a review:** a PR that touches `.github/` or `.gitleaks*` fails `workflows-reviewed` until its reviewer adds the `workflows-reviewed` label. Don't add it to your own PR. The label stays on when you push again, so if you change those files after the review, take it off and ask for another.
 - **Secrets:** the gitleaks check scans every commit on every branch, and `gitleaks:allow` comments don't count. If it finds a real secret, removing it in a later commit isn't enough: tell the owner so it can be revoked.
 
+## Checks
+
+`pnpm run ci` runs everything the `verify` and `e2e` jobs run, with the same settings: it installs the packages, starts docker-compose's Postgres and S3 if it isn't given others, and stops at the first failure. `pnpm run ci verify` and `pnpm run ci e2e` run one job's part. Commit, run it, then push.
+
+Playwright uses half the processors, so it is slower in a workspace than in CI. It keeps CI's time limits and its one retry.
+
 ## The dev image
 
-`dev-image/` is ADM's coding image with the Node, pnpm and browser the checks need. To try a change to it, commit, then:
+`dev-image/` is ADM's coding image with the Node, pnpm and browser the checks need. Agents work in it, and `verify` and `e2e` run in it, so a commit passes or fails the same way for both. To try a change to it, commit, then:
 
 ```sh
 docker build -t task-tracker-dev dev-image
@@ -50,6 +56,8 @@ dev-image/smoke-test task-tracker-dev   # every check, as a new workspace would 
 
 `dev-image.yml` does the same on a pull request that changes it. After the merge it publishes the image that passed as `ghcr.io/nwylynko/task-tracker-dev`, tagged `latest` and `sha-<commit>`. The image is public: never build it with a secret.
 
+- **CI uses the published image, by digest,** also on a pull request that changes the image. After `main` has published a new one, put its tag and digest, which `publish-dev-image` prints, in both jobs of `ci.yml` in a pull request of its own.
+- **Don't install a tool in `ci.yml`.** Add it to the image first, then use it.
 - **Versions:** `tests/unit/versions.test.ts` compares every version that is written in more than one place: Node, pnpm, Playwright, Postgres and versitygw.
 - **Updating Playwright takes two pull requests:** first add its version to `PLAYWRIGHT_VERSIONS`, then, once `main` has published that image, change the lockfile. Remove the old version later.
 - **Rebuild it when the cluster moves to another ADM release,** because workspaces on it otherwise get the old agent runtime and Claude Code. That is the `FROM` line.

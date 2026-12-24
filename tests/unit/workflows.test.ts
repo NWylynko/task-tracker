@@ -64,6 +64,22 @@ describe("ci.yml", () => {
     expect(jobs.get("image")).not.toMatch(/push=|login-action|secrets\./);
   });
 
+  it("tests in the published dev image, one build of it, installing no tools", () => {
+    const jobs = jobsOf(ci);
+    const images = ["verify", "e2e"].map((name) => {
+      const job = jobs.get(name) ?? "";
+      expect(job, name).toContain(`- run: pnpm run ci ${name}\n`);
+      expect(job, name).not.toMatch(
+        /setup-|corepack|playwright install|apt-get/,
+      );
+      return /^ {4}container:\n {6}image: (.+)$/m.exec(job)?.[1];
+    });
+    expect(images[0]).toMatch(
+      /^ghcr\.io\/nwylynko\/task-tracker-dev:sha-[0-9a-f]{12}@sha256:[0-9a-f]{64}$/,
+    );
+    expect(images[1]).toBe(images[0]);
+  });
+
   it("scans for secrets on every run", () => {
     const secrets = jobsOf(ci).get("secrets") ?? "";
     expect(secrets).toContain("gitleaks/gitleaks:");

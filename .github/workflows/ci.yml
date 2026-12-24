@@ -25,12 +25,18 @@ concurrency:
 # Nothing by default: each job declares what it needs.
 permissions: {}
 
-env:
-  NODE_VERSION: 24.18.0
-
 jobs:
   verify:
     runs-on: ubuntu-24.04
+    # The image agents work in (dev-image/), by digest, so a commit passes or
+    # fails the same way for both. It has every tool: install none here.
+    container:
+      image: ghcr.io/nwylynko/task-tracker-dev:sha-95635678574c@sha256:58e9ca088d53f7a2c30b4f293498ae003335cb28d9abfc843bc4940a8b7909ec
+      options: --init
+    defaults:
+      run:
+        # GitHub runs a container's steps as root. Agents work as node.
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -41,8 +47,6 @@ jobs:
           POSTGRES_USER: tracker
           POSTGRES_PASSWORD: tracker
           POSTGRES_DB: tracker
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U tracker"
           --health-interval 2s
@@ -58,8 +62,6 @@ jobs:
           VGW_HEALTH: /health
           ROOT_ACCESS_KEY_ID: tracker-dev-only-access-key
           ROOT_SECRET_ACCESS_KEY: tracker-dev-only-secret-key
-        ports:
-          - 7070:7070
         options: >-
           --tmpfs /data
           --health-cmd "wget -q -O /dev/null http://127.0.0.1:7070/health"
@@ -67,30 +69,30 @@ jobs:
           --health-timeout 2s
           --health-retries 30
     env:
-      TEST_DATABASE_URL: postgres://tracker:tracker@localhost:5432/tracker
-      TEST_S3_ENDPOINT: http://localhost:7070
+      TEST_DATABASE_URL: postgres://tracker:tracker@postgres:5432/tracker
+      TEST_S3_ENDPOINT: http://s3:7070
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - run: corepack enable
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm format:check
-      - run: pnpm test
-      - run: pnpm build
+      - name: Give node the checkout
+        shell: bash
+        run: chown -R node:node .
+      - run: pnpm run ci verify
 
   e2e:
     name: end-to-end (Playwright)
     runs-on: ubuntu-24.04
+    # The image agents work in (dev-image/), by digest, so a commit passes or
+    # fails the same way for both. It has every tool: install none here.
+    container:
+      image: ghcr.io/nwylynko/task-tracker-dev:sha-95635678574c@sha256:58e9ca088d53f7a2c30b4f293498ae003335cb28d9abfc843bc4940a8b7909ec
+      options: --init
+    defaults:
+      run:
+        # GitHub runs a container's steps as root. Agents work as node.
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -101,8 +103,6 @@ jobs:
           POSTGRES_USER: tracker
           POSTGRES_PASSWORD: tracker
           POSTGRES_DB: tracker
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U tracker"
           --health-interval 2s
@@ -118,8 +118,6 @@ jobs:
           VGW_HEALTH: /health
           ROOT_ACCESS_KEY_ID: tracker-dev-only-access-key
           ROOT_SECRET_ACCESS_KEY: tracker-dev-only-secret-key
-        ports:
-          - 7070:7070
         options: >-
           --tmpfs /data
           --health-cmd "wget -q -O /dev/null http://127.0.0.1:7070/health"
@@ -127,24 +125,17 @@ jobs:
           --health-timeout 2s
           --health-retries 30
     env:
-      E2E_DATABASE_URL: postgres://tracker:tracker@localhost:5432/tracker_e2e
-      E2E_S3_ENDPOINT: http://localhost:7070
+      E2E_DATABASE_URL: postgres://tracker:tracker@postgres:5432/tracker_e2e
+      E2E_S3_ENDPOINT: http://s3:7070
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - run: corepack enable
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm build
-      - run: pnpm test:e2e
+      - name: Give node the checkout
+        shell: bash
+        run: chown -R node:node .
+      - run: pnpm run ci e2e
 
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
