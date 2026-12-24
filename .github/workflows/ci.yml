@@ -41,7 +41,7 @@ jobs:
     # The image agents work in (dev-image/), by digest, so a commit passes or
     # fails the same way for both. It has every tool: install none here.
     container:
-      image: ghcr.io/nwylynko/task-tracker-dev:sha-95635678574c@sha256:58e9ca088d53f7a2c30b4f293498ae003335cb28d9abfc843bc4940a8b7909ec
+      image: ghcr.io/nwylynko/task-tracker-dev:sha-b0880f317721@sha256:c0bf37a05bfb3aed62db9c483fb8f42d94e0600c4922beba758eee2ffbb5335c
       options: --init
     defaults:
       run:
@@ -50,6 +50,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write # Déjà vu's login. scripts/ci.ts uses it on pull requests only.
     services:
       postgres:
         image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
@@ -82,12 +83,14 @@ jobs:
       TEST_DATABASE_URL: postgres://tracker:tracker@postgres:5432/tracker
       TEST_S3_ENDPOINT: http://s3:7070
     steps:
+      # A pull request's own commit, which its agent tested, not a merge with main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Give node the checkout
-        shell: bash
+        shell: env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN bash -e {0}
         run: chown -R node:node .
       - run: pnpm run ci verify
 
@@ -97,7 +100,7 @@ jobs:
     # The image agents work in (dev-image/), by digest, so a commit passes or
     # fails the same way for both. It has every tool: install none here.
     container:
-      image: ghcr.io/nwylynko/task-tracker-dev:sha-95635678574c@sha256:58e9ca088d53f7a2c30b4f293498ae003335cb28d9abfc843bc4940a8b7909ec
+      image: ghcr.io/nwylynko/task-tracker-dev:sha-b0880f317721@sha256:c0bf37a05bfb3aed62db9c483fb8f42d94e0600c4922beba758eee2ffbb5335c
       options: --init
     defaults:
       run:
@@ -138,8 +141,10 @@ jobs:
       E2E_DATABASE_URL: postgres://tracker:tracker@postgres:5432/tracker_e2e
       E2E_S3_ENDPOINT: http://s3:7070
     steps:
+      # A pull request's own commit, which its agent tested, not a merge with main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Give node the checkout

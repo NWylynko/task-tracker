@@ -29,6 +29,12 @@ describe("the dev image", () => {
     expect(devImage("NODE_VERSION")).toEqual(production);
   });
 
+  it("has the Node that dejavu.json names, or no test result is saved", () => {
+    const languages = all("dejavu.json", /"language": "node@([^"]+)"/g);
+    expect(languages.length).toBeGreaterThan(0);
+    expect(new Set(languages)).toEqual(new Set(devImage("NODE_VERSION")));
+  });
+
   it("has the pnpm that package.json names", () => {
     const names = all("package.json", /"packageManager": "pnpm@([^"+]+)/g);
     expect(names).toHaveLength(1);
@@ -50,6 +56,23 @@ describe("the dev image", () => {
     expect(read("dev-image/Dockerfile")).toMatch(
       /^FROM \S+\/adm-code:sha-[0-9a-f]{12}@sha256:[0-9a-f]{64}$/m,
     );
+  });
+});
+
+describe("dejavu.json", () => {
+  it("has the commands of package.json, or no test result is saved", () => {
+    const { suites } = JSON.parse(read("dejavu.json")) as {
+      suites: Record<string, { command: string[] }>;
+    };
+    const { scripts } = JSON.parse(read("package.json")) as {
+      scripts: Record<string, string>;
+    };
+    expect(Object.keys(suites)).toEqual(["unit", "integration"]);
+    for (const [suite, { command }] of Object.entries(suites)) {
+      expect(scripts[`test:${suite}`]).toBe(
+        `scripts/dejavu run --suite ${suite} -- ${command.join(" ")}`,
+      );
+    }
   });
 });
 

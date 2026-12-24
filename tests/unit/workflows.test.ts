@@ -33,7 +33,30 @@ const ONLY_A_RELEASE =
 const MAIN_OR_A_RELEASE =
   "    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')\n";
 
-describe.each(workflows)("$name", ({ source }) => {
+/**
+ * The only jobs with GitHub's `id-token: write`, and all that each may do. It
+ * proves to Déjà vu which repository asks, and can't write anything on GitHub.
+ */
+const DEJAVU_LOGIN = new Map([
+  ["ci.yml verify", ["contents: read", "id-token: write"]],
+  [
+    "release.yml tests",
+    ["contents: read", "packages: write", "id-token: write"],
+  ],
+  ["deleted-branches.yml report", ["id-token: write"]],
+]);
+
+/** What a job may do, without comments. */
+function permissionsOf(block: string): string[] {
+  const [, list = ""] =
+    /^ {4}permissions:\n((?: {6,}.*\n|\s*#.*\n)*)/m.exec(block) ?? [];
+  return list
+    .split("\n")
+    .map((line) => line.replace(/#.*/, "").trim())
+    .filter(Boolean);
+}
+
+describe.each(workflows)("$name", ({ name, source }) => {
   it("pins every action to a commit, with its tag in a comment", () => {
     for (const line of source.split("\n")) {
       if (!/^\s*(- )?uses:/.test(line)) continue;
@@ -52,10 +75,15 @@ describe.each(workflows)("$name", ({ source }) => {
     }
   });
 
-  it("gives write access only to jobs that run on main alone", () => {
+  it("gives write access only to jobs that run on main alone, and Déjà vu's login", () => {
     expect(source).not.toMatch(/write-all/);
     for (const [job, block] of jobsOf(source)) {
-      if (/^\s+[\w-]+: write$/m.test(block)) {
+      const granted = permissionsOf(block);
+      const login = DEJAVU_LOGIN.get(`${name} ${job}`);
+      if (login) expect(granted, job).toEqual(login);
+      else expect(granted, job).not.toContain("id-token: write");
+      const rest = block.replace(/^ {6}id-token: write( #.*)?$/m, "");
+      if (/: *["']?write\b/.test(rest)) {
         const [condition] = /^ {4}if:.*\n/m.exec(block) ?? [];
         expect(
           [ONLY_ON_MAIN, ONLY_A_RELEASE, MAIN_OR_A_RELEASE],
@@ -97,6 +125,29 @@ describe("ci.yml", () => {
       /^ghcr\.io\/nwylynko\/task-tracker-dev:sha-[0-9a-f]{12}@sha256:[0-9a-f]{64}$/,
     );
     expect(images[1]).toBe(images[0]);
+  });
+
+  it("tests a pull request's own commit, as its agent did", () => {
+    for (const name of ["verify", "e2e"]) {
+      expect(jobsOf(ci).get(name), name).toContain(
+        "          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n",
+      );
+    }
+  });
+
+  it("shows Déjà vu's login only to the step that runs the tests", () => {
+    const [, list = ""] = (jobsOf(ci).get("verify") ?? "").split(
+      /^ {4}steps:\n/m,
+    );
+    const steps = list.split(/^ {6}- /m).slice(1);
+    const commands = steps.filter((step) => /^(?: {8})?run: /m.test(step));
+    expect(commands).toHaveLength(2);
+    for (const step of commands) {
+      if (step.startsWith("run: pnpm run ci verify\n")) continue;
+      expect(step).toContain(
+        "shell: env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN bash -e {0}\n",
+      );
+    }
   });
 
   it("scans for secrets on every run", () => {
@@ -198,5 +249,20 @@ describe("workflow-guard.yml", () => {
     );
     expect(targets.map(({ name }) => name)).toEqual(["workflow-guard.yml"]);
     for (const { source } of targets) expect(source).not.toMatch(/uses:/);
+  });
+});
+
+describe("deleted-branches.yml", () => {
+  const source =
+    workflows.find(({ name }) => name === "deleted-branches.yml")?.source ?? "";
+
+  it("runs for deleted branches alone, and none of the repository's code", () => {
+    expect(source).toMatch(/^on: delete$/m);
+    expect([...jobsOf(source).keys()]).toEqual(["report"]);
+    const uses = [...source.matchAll(/uses: ([^@]+)@/g)].map(
+      ([, name]) => name,
+    );
+    expect(uses).toEqual(["NWylynko/deja-vu/deleted-branch"]);
+    expect(source).not.toMatch(/\brun:/);
   });
 });

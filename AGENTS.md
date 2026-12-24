@@ -33,7 +33,8 @@ On SIGTERM Next.js waits for every open request, and the pod is killed after 30 
 
 Agents write the pull requests and they merge on green checks, so CI treats every PR as untrusted. `tests/unit/workflows.test.ts` checks the first three rules.
 
-- **Permissions:** each workflow sets `permissions: {}`, and each job declares only what it needs. A job that can run for a PR never gets a `write` permission. The jobs that have one run only on `main`: `publish` and `promote` in `ci.yml`, `tests` and `release` in `release.yml`, and `publish-dev-image` in `dev-image.yml`. The test lists the exact `if:` lines that count as that.
+- **Permissions:** each workflow sets `permissions: {}`, and each job declares only what it needs. A job that can run for a PR never gets a `write` permission, with one exception below. The jobs that have one run only on `main`: `publish` and `promote` in `ci.yml`, `tests` and `release` in `release.yml`, and `publish-dev-image` in `dev-image.yml`. The test lists the exact `if:` lines that count as that.
+- **The exception is `id-token: write`,** only in `verify`, in `release.yml`'s `tests`, which has to grant what `verify` asks for, and in `deleted-branches.yml`'s job, which runs no code of ours. It is the login to Déjà vu: it proves which repository and job is asking, and can't write anything on GitHub. A PR from a fork doesn't get it. That only `pnpm run ci verify` sees it in `verify`, and there only the tests' own commands, guards against mistakes, not against a hostile PR, whose code decides what runs in that job.
 - **Pinned actions:** `uses:` takes a full commit SHA with its tag in a comment (`owner/repo@<sha> # v1.2.3`). Dependabot updates them weekly.
 - **`pull_request_target`:** only `workflow-guard.yml` uses it, and it must never check out or run a PR's code.
 - **CI changes need a review:** a PR that touches `.github/` or `.gitleaks*` fails `workflows-reviewed` until its reviewer adds the `workflows-reviewed` label. Don't add it to your own PR. The label stays on when you push again, so if you change those files after the review, take it off and ask for another.
@@ -59,6 +60,19 @@ Agents write the pull requests and they merge on green checks, so CI treats ever
 `pnpm run ci` runs everything the `verify` and `e2e` jobs run, with the same settings: it installs the packages, starts docker-compose's Postgres and S3 if it isn't given others, and stops at the first failure. `pnpm run ci verify` and `pnpm run ci e2e` run one job's part. Commit, run it, then push.
 
 Playwright uses half the processors, so it is slower in a workspace than in CI. It keeps CI's time limits and its one retry.
+
+## Déjà vu: tests that passed on a commit don't run again
+
+[Déjà vu](https://github.com/NWylynko/deja-vu) remembers which unit and integration tests passed on exactly the same code. `pnpm run ci` asks it, in a workspace and on a pull request, and leaves those out. Everything else always runs. Its suites are in `dejavu.json`.
+
+- **Commit first, then `pnpm run ci`, then push.** With files that aren't committed, every test runs and nothing is saved.
+- **An agent needs `DEJAVU_TOKEN`** in the environment of `pnpm run ci`. It is in Infisical; TT-68 has the command. Never print it. Without it, or when the service doesn't answer, every test runs.
+- **On GitHub only a `pull_request` run may leave tests out.** main, releases, schedules and runs by hand pass `--no-skip`, get no login and never stop at a recorded failure. `tests/unit/ci-dejavu.test.ts` checks that.
+- **A recorded failure stops `pnpm run ci` at once,** before it installs anything. Fix the code and commit. Only if the code isn't to blame, run it again on purpose: "Re-run jobs" on GitHub, or `pnpm exec scripts/dejavu run --suite unit --rerun -- vitest run --project unit` in a workspace.
+- **A pull request tests its branch's own commit,** not the merge with main. The two are first tested together on main.
+- **Each test has to pass without the ones before it in its file,** because those can be left out. Set up what a test needs in the test itself or in `beforeAll` or `beforeEach`.
+- **`scripts/dejavu` is a copy** of the one in Déjà vu's repository. Don't edit it here.
+- **Known gap (DEJA-25):** a pull request's login can save results for another branch's code too.
 
 ## The dev image
 

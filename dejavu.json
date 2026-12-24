@@ -1,0 +1,12 @@
+{
+  "suites": {
+    "unit": {
+      "command": ["vitest", "run", "--project", "unit"],
+      "language": "node@24.18.0"
+    },
+    "integration": {
+      "command": ["vitest", "run", "--project", "integration"],
+      "language": "node@24.18.0"
+    }
+  }
+}
