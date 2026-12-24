@@ -43,7 +43,8 @@ test("one PR that finishes two tickets shows on both (TT-75)", async ({
 
   // The page of the first ticket is open while the second one gets the PR.
   await page.goto(`/${first}`);
-  const record = page.getByTestId("work-record");
+  // Next.js keeps the page before this one in the document, hidden.
+  const record = page.getByTestId("work-record").filter({ visible: true });
   await expect(record).toContainText("Icons and buttons");
   await expect(record).not.toContainText("Also on");
   await callTool(agent, "record_work", { key: second, ...branch });
