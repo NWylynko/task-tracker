@@ -94,8 +94,45 @@ You need:
   (Cloudflare Tunnel is the easiest way to reach the cluster).
 
 The image is `ghcr.io/nwylynko/task-tracker`, built by CI for `linux/amd64`.
-`main`, `latest` and `sha-<commit>` tags are added only after every check
-passes; pin a digest in production.
+
+### Releases
+
+A merge to `main` doesn't release anything. Four times a day (05:15, 11:15,
+17:15 and 23:15 UTC) [release.yml](.github/workflows/release.yml) takes the
+newest commit on `main`, runs every check on it, builds its image and starts
+it. If everything passes, that image is tagged `latest` and
+`release-<date>-<time>`, and a
+[GitHub release](https://github.com/NWylynko/task-tracker/releases) of the
+same name lists:
+
+- the full commit and the image's digest, and the release it follows,
+- its tickets and commits,
+- its migrations, and whether the version before each one still runs on the
+  changed database: if it doesn't, going back needs a restored backup,
+- new or changed settings and files in `deploy/k8s`.
+
+If nothing changed since the last release, or a check fails, nothing is
+released.
+
+**To deploy one,** pin the release's commit (each `?ref=` below) and its digest
+together, and back the database up first if it has a migration. Nothing here
+deploys by itself. For what changed since the version you run, if that isn't the
+release before:
+
+```sh
+scripts/release-notes "$(curl -s https://tracker.example.com/healthz | grep -oP '"version":"\K\w+')" origin/main
+```
+
+**An urgent fix** doesn't wait for the next time: run the Release workflow on
+`main` by hand, with the reason. It runs the same checks first.
+
+```sh
+gh workflow run release.yml --ref main -f reason='Agents get an error when they sign in'
+```
+
+Every commit on `main` that passed its checks also has an image tagged
+`sha-<commit>`. It is another build of the same code than the release's, so its
+digest differs.
 
 ### 1. Database
 
@@ -153,7 +190,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: tracker
 resources:
-  - https://github.com/NWylynko/task-tracker//deploy/k8s?ref=main
+  - https://github.com/NWylynko/task-tracker//deploy/k8s?ref=<commit>
 images:
   - name: ghcr.io/nwylynko/task-tracker
     digest: sha256:…
@@ -173,8 +210,8 @@ stream their responses, so turn proxy buffering off.
 `node migrate.mjs` in it once before each new version starts:
 
 ```sh
-docker run --rm --env-file tracker.env ghcr.io/nwylynko/task-tracker:main node migrate.mjs
-docker run -d -p 3000:3000 --env-file tracker.env ghcr.io/nwylynko/task-tracker:main
+docker run --rm --env-file tracker.env ghcr.io/nwylynko/task-tracker:latest node migrate.mjs
+docker run -d -p 3000:3000 --env-file tracker.env ghcr.io/nwylynko/task-tracker:latest
 ```
 
 `/healthz` answers when the server is up, with the commit it was built from
@@ -296,8 +333,8 @@ from the base, so nothing changes until you add it to your overlay.
    kind: Kustomization
    namespace: tracker
    resources:
-     - https://github.com/NWylynko/task-tracker//deploy/k8s?ref=main
-     - https://github.com/NWylynko/task-tracker//deploy/k8s/storage?ref=main
+     - https://github.com/NWylynko/task-tracker//deploy/k8s?ref=<commit>
+     - https://github.com/NWylynko/task-tracker//deploy/k8s/storage?ref=<commit>
    images:
      - name: ghcr.io/nwylynko/task-tracker
        digest: sha256:…

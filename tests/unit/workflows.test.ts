@@ -26,11 +26,19 @@ function jobsOf(source: string): Map<string, string> {
 const ci = workflows.find(({ name }) => name === "ci.yml")?.source ?? "";
 const ONLY_ON_MAIN =
   "    if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n";
+/** A release: main, on the schedule or by hand, and only if there is one to make. */
+const ONLY_A_RELEASE =
+  "    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.pick.outputs.name != ''\n";
+/** ci.yml's image: a push to main, or a release, which runs ci.yml. */
+const MAIN_OR_A_RELEASE =
+  "    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')\n";
 
 describe.each(workflows)("$name", ({ source }) => {
   it("pins every action to a commit, with its tag in a comment", () => {
     for (const line of source.split("\n")) {
       if (!/^\s*(- )?uses:/.test(line)) continue;
+      // This repository's own workflow, which runs at the same commit.
+      if (line === "    uses: ./.github/workflows/ci.yml") continue;
       expect(line).toMatch(/uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
     }
   });
@@ -48,7 +56,11 @@ describe.each(workflows)("$name", ({ source }) => {
     expect(source).not.toMatch(/write-all/);
     for (const [job, block] of jobsOf(source)) {
       if (/^\s+[\w-]+: write$/m.test(block)) {
-        expect(block, job).toContain(ONLY_ON_MAIN);
+        const [condition] = /^ {4}if:.*\n/m.exec(block) ?? [];
+        expect(
+          [ONLY_ON_MAIN, ONLY_A_RELEASE, MAIN_OR_A_RELEASE],
+          job,
+        ).toContain(condition);
       }
     }
   });
@@ -58,10 +70,17 @@ describe("ci.yml", () => {
   it("publishes and promotes only on main, after the secret scan", () => {
     const jobs = jobsOf(ci);
     expect(jobs.get("publish")).toContain("push=true");
-    expect(jobs.get("publish")).toContain(ONLY_ON_MAIN);
+    expect(jobs.get("publish")).toContain(MAIN_OR_A_RELEASE);
     expect(jobs.get("promote")).toContain(ONLY_ON_MAIN);
     expect(jobs.get("promote")).toMatch(/needs: \[.*secrets.*publish.*\]/);
     expect(jobs.get("image")).not.toMatch(/push=|login-action|secrets\./);
+  });
+
+  it("tags a merge by its commit only, with nothing production uses", () => {
+    expect(ci.match(/-t "\$IMAGE[^\n]*/g)).toEqual([
+      '-t "$IMAGE:sha-${GITHUB_SHA::7}" \\',
+    ]);
+    expect(ci).not.toMatch(/:latest|release-/);
   });
 
   it("tests in the published dev image, one build of it, installing no tools", () => {
@@ -86,6 +105,72 @@ describe("ci.yml", () => {
     expect(secrets).toContain("--ignore-gitleaks-allow");
     expect(secrets).toContain("--exit-code 1");
     expect(secrets).not.toMatch(/^ {4}if:|continue-on-error/m);
+  });
+});
+
+describe("release.yml", () => {
+  const source =
+    workflows.find(({ name }) => name === "release.yml")?.source ?? "";
+  const jobs = jobsOf(source);
+
+  it("starts four times a day, never when Clubhouse does, or by hand", () => {
+    const [, triggers = ""] = /^on:\n([\s\S]*?)^\S/m.exec(source) ?? [];
+    expect(triggers.match(/^ {2}\w+:/gm)).toEqual([
+      "  schedule:",
+      "  workflow_dispatch:",
+    ]);
+    expect(triggers).toContain('- cron: "15 5,11,17,23 * * *"\n');
+    expect(triggers).toMatch(/reason:\n(?: {8}.*\n)* {8}required: true\n/);
+  });
+
+  it("releases only after every check in ci.yml and a start of the image", () => {
+    const tests = jobs.get("tests") ?? "";
+    expect(tests).toContain(ONLY_A_RELEASE);
+    expect(tests).toContain("    uses: ./.github/workflows/ci.yml\n");
+    expect(jobs.get("image-starts")).toContain(
+      "${{ needs.tests.outputs.digest }}",
+    );
+    const release = jobs.get("release") ?? "";
+    expect(release).toContain("    needs: [pick, tests, image-starts]\n");
+    expect(release).toContain(ONLY_A_RELEASE);
+    expect(source).not.toMatch(
+      /continue-on-error|always\(\)|cancelled\(\)|failure\(\)/,
+    );
+  });
+
+  it("starts: it grants every permission that a job in ci.yml asks for", () => {
+    // GitHub doesn't start a run whose called workflow asks for more.
+    const asked = (block: string): string[] =>
+      /^ {4}permissions:\n((?: {6}.*\n)+)/m
+        .exec(block)?.[1]
+        ?.match(/[\w-]+: (?:read|write)/g) ?? [];
+    const granted = asked(jobs.get("tests") ?? "");
+    for (const [job, block] of jobsOf(ci)) {
+      expect(asked(block).length, job).toBeGreaterThan(0);
+      for (const permission of asked(block)) {
+        const enough = [permission, permission.replace("read", "write")];
+        expect(
+          enough.some((one) => granted.includes(one)),
+          `${job} asks for ${permission}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("can't ask ci.yml to leave anything out", () => {
+    expect(jobs.get("tests")).not.toMatch(/^ {4}(with|secrets):/m);
+    expect(ci).toMatch(/^ {2}workflow_call:\n {4}outputs:\n/m);
+    expect(ci).not.toMatch(/inputs\./);
+  });
+
+  it("tags the tested digest, without building or running repository code", () => {
+    const release = jobs.get("release") ?? "";
+    expect(release).toContain("DIGEST: ${{ needs.tests.outputs.digest }}\n");
+    expect(release).not.toMatch(/actions\/checkout|build-push-action/);
+    for (const [job, block] of jobs) {
+      if (job === "release") continue;
+      expect(block, job).not.toMatch(/imagetools|gh release|contents: write/);
+    }
   });
 });
 

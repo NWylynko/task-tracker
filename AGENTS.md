@@ -33,11 +33,26 @@ On SIGTERM Next.js waits for every open request, and the pod is killed after 30 
 
 Agents write the pull requests and they merge on green checks, so CI treats every PR as untrusted. `tests/unit/workflows.test.ts` checks the first three rules.
 
-- **Permissions:** each workflow sets `permissions: {}`, and each job declares only what it needs. A job that can run for a PR never gets a `write` permission. Pushing an image is `publish` and `promote` in `ci.yml` and `publish-dev-image` in `dev-image.yml`, which run only on `main`.
+- **Permissions:** each workflow sets `permissions: {}`, and each job declares only what it needs. A job that can run for a PR never gets a `write` permission. The jobs that have one run only on `main`: `publish` and `promote` in `ci.yml`, `tests` and `release` in `release.yml`, and `publish-dev-image` in `dev-image.yml`. The test lists the exact `if:` lines that count as that.
 - **Pinned actions:** `uses:` takes a full commit SHA with its tag in a comment (`owner/repo@<sha> # v1.2.3`). Dependabot updates them weekly.
 - **`pull_request_target`:** only `workflow-guard.yml` uses it, and it must never check out or run a PR's code.
 - **CI changes need a review:** a PR that touches `.github/` or `.gitleaks*` fails `workflows-reviewed` until its reviewer adds the `workflows-reviewed` label. Don't add it to your own PR. The label stays on when you push again, so if you change those files after the review, take it off and ask for another.
 - **Secrets:** the gitleaks check scans every commit on every branch, and `gitleaks:allow` comments don't count. If it finds a real secret, removing it in a later commit isn't enough: tell the owner so it can be revoked.
+
+## Releases
+
+`release.yml` releases `main` four times a day after every check passed again on that commit; README's "Releases" describes it. A merge only gets a `sha-<commit>` tag.
+
+- **A new migration says whether going back needs a restore,** in a line of its own. The release notes show it, and `tests/unit/release.test.ts` checks it:
+
+  ```sql
+  -- Previous version: still runs
+  -- Previous version: breaks, because it reads the dropped column
+  ```
+
+- **A new setting goes in `.env.example`.** The release notes find it there.
+- **A release leaves no check out:** it runs all of `ci.yml`, started by `schedule` or `workflow_dispatch`. A job there that needs another permission needs it in `release.yml`'s `tests` job too, or releases don't start.
+- **Never start one to try a change:** a run by hand is a real release.
 
 ## Checks
 

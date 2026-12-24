@@ -388,9 +388,10 @@ Outline:
   - A `gitleaks` job scans the full history and fails the build on any
     finding.
   - An `image` job builds a `linux/amd64` image with buildx and the GHA
-    cache, and pushes it to `ghcr.io/nwylynko/task-tracker` by digest. As in
-    ADM, `main` and `sha-…` tags are added only after `verify` passes, so a
-    failing commit never gets a pullable tag. Pull requests build the image
+    cache, and pushes it to `ghcr.io/nwylynko/task-tracker` by digest. A
+    `sha-…` tag is added only after every check passes, so a failing commit
+    never gets a pullable tag. `latest` moves only with a release (README,
+    "Releases"). Pull requests build the image
     but don't push it.
 - **Dockerfile:** multi-stage on `node:24-slim`, pnpm through corepack,
   `output: 'standalone'`, a non-root user, `tini` as PID 1, and a migration

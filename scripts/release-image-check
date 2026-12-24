@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Starts a built image as Kubernetes does: the migrations on an empty database, then the server.
+# Passes once the server reaches the database and says it is the right commit.
+#
+#   scripts/release-image-check IMAGE COMMIT
+set -euo pipefail
+export IMAGE=$1
+commit=$2
+cd "$(dirname "$0")/.."
+
+compose() {
+  docker compose --project-name task-tracker-image-check -f docker-compose.yml -f - "$@" <<'YAML'
+services:
+  postgres: { ports: !reset [] }
+  migrate:
+    image: $IMAGE
+    command: ["node", "migrate.mjs"]
+    environment: &settings
+      DATABASE_URL: postgres://tracker:tracker@postgres:5432/tracker
+      PUBLIC_URL: http://localhost:3000
+      BETTER_AUTH_SECRET: image-check-only-image-check-only-image-check
+      CF_ACCESS_TEAM_DOMAIN: example.cloudflareaccess.com
+      CF_ACCESS_AUD: image-check
+    depends_on:
+      postgres: { condition: service_healthy }
+  web:
+    image: $IMAGE
+    environment: *settings
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/readyz').then((r) => process.exit(r.ok ? 0 : 1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+YAML
+}
+trap 'compose down --volumes' EXIT
+
+if ! compose up --detach --wait web; then
+  compose logs migrate web
+  exit 1
+fi
+version=$(compose exec -T web node -p 'fetch("http://localhost:3000/healthz").then((r) => r.json()).then((h) => console.log(h.version)), ""' | tr -d '[:space:]')
+if [ "$version" != "${commit::7}" ]; then
+  echo "The image says it is version $version, not ${commit::7}."
+  exit 1
+fi
+echo "$IMAGE starts, and is ${commit::7}."

@@ -3,8 +3,9 @@
 # build; end-to-end tests in a browser against the production build; a
 # secret scan of the full history; that the Kubernetes manifests render; and
 # that the production image builds. On a push to main, `publish` sends the
-# image to GHCR by digest only, and `promote` tags it (main, sha-..., latest)
-# once every check passes, so a failing commit never gets a pullable tag.
+# image to GHCR by digest only, and `promote` tags it sha-<commit> once every
+# check passes, so a failing commit never gets a pullable tag. release.yml
+# runs all of this again before it moves `latest`.
 #
 # Agents write the pull requests, so a PR's code is untrusted: only `publish`
 # and `promote`, which never run for one, get a token that can write. The
@@ -17,9 +18,18 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # release.yml runs this on main, and releases the image that `publish` pushed.
+  workflow_call:
+    outputs:
+      image:
+        value: ${{ jobs.publish.outputs.image }}
+      digest:
+        value: ${{ jobs.publish.outputs.digest }}
 
+# By the workflow that was started, so a release and a merge don't wait for
+# each other.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Nothing by default: each job declares what it needs.
@@ -187,9 +197,9 @@ jobs:
             echo "$dir renders"
           done
 
-  # Builds the image for a pull request (or a manual run) and throws it away.
+  # Builds the image for a branch and throws it away. On main, `publish` does it.
   image:
-    if: github.event_name != 'push'
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -214,7 +224,7 @@ jobs:
   # A job's permissions can't depend on the event, so pushing is a job of its
   # own rather than a step in `image`.
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -273,8 +283,6 @@ jobs:
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           docker buildx imagetools create \
-            -t "$IMAGE:main" \
-            -t "$IMAGE:latest" \
             -t "$IMAGE:sha-${GITHUB_SHA::7}" \
             "$IMAGE@$DIGEST"
-          echo "Tagged $IMAGE@$DIGEST as main, latest, sha-${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tagged $IMAGE@$DIGEST as sha-${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"

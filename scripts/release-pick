@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# The first job of release.yml: decides whether there is something to release, and writes the
+# release's name and notes. Without a name, the jobs after it don't run.
+#
+# A schedule and a run by hand start at main's newest commit, so that is GITHUB_SHA.
+set -euo pipefail
+
+say() { printf '%s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+die() {
+  say "Nothing released: $*"
+  exit 1
+}
+
+[ "$GITHUB_REF" = refs/heads/main ] || die "only main is released, not $GITHUB_REF."
+if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ -z "${REASON//[[:space:]]/}" ]; then
+  die "a run by hand needs a reason."
+fi
+
+# The names sort by time.
+previous=$(git tag --list 'release-*' | sort | tail -n 1)
+since=""
+if [ -n "$previous" ]; then
+  since=$(git rev-parse "$previous^{commit}")
+  if [ "$since" = "$GITHUB_SHA" ]; then
+    say "Nothing to release: $previous is main's newest commit, $GITHUB_SHA."
+    exit 0
+  fi
+  git merge-base --is-ancestor "$since" "$GITHUB_SHA" ||
+    die "$GITHUB_SHA doesn't come after $previous ($since)."
+fi
+
+name=$(date -u +release-%Y-%m-%d-%H%M)
+notes=$(
+  echo "**Commit:** \`$GITHUB_SHA\`"
+  if [ -n "$previous" ]; then
+    echo "**Follows:** \`$previous\` (\`$since\`), [what changed](https://github.com/$GITHUB_REPOSITORY/compare/$since...$GITHUB_SHA)"
+  else
+    echo "**Follows:** nothing, it is the first. This lists everything there is."
+  fi
+  [ -z "$REASON" ] || echo "**Urgent:** $REASON"
+  "$(dirname "${BASH_SOURCE[0]}")/release-notes" "$since" "$GITHUB_SHA"
+)
+
+end=$(cat /proc/sys/kernel/random/uuid)
+{
+  echo "name=$name"
+  echo "previous=$previous"
+  printf 'notes<<%s\n%s\n%s\n' "$end" "$notes" "$end"
+} >>"$GITHUB_OUTPUT"
+say "Testing $name. It is released only if everything passes."
+say ""
+say "$notes"

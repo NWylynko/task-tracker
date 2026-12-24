@@ -15,4 +15,4 @@ resources:
   - service.yaml
 images:
   - name: ghcr.io/nwylynko/task-tracker
-    newTag: main
+    newTag: latest
