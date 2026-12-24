@@ -9,17 +9,25 @@
  * leaves them running. Node runs this file itself, before anything is installed,
  * so it imports only Node's own modules.
  *
- * The unit and integration tests go through Déjà vu (scripts/dejavu), which
- * leaves out those that passed on this commit. Only a pull request and a
- * workspace may do that. Anywhere else, or without a login, every test runs.
+ * The tests go through Déjà vu (scripts/dejavu), which leaves out those that
+ * passed on this commit. If all browser tests did, `e2e` doesn't build the app
+ * either. Only a pull request and a workspace may do that. Anywhere else, or
+ * without a login, every test runs.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 /** Each runs the suite in dejavu.json that has the name after the colon. */
-const TESTS = ["test:unit", "test:integration"];
-const VERIFY = ["lint", "typecheck", "format:check", ...TESTS, "build"];
+const TESTS = ["test:unit", "test:integration", "test:e2e"];
+const VERIFY = [
+  "lint",
+  "typecheck",
+  "format:check",
+  "test:unit",
+  "test:integration",
+  "build",
+];
 const E2E = ["build", "test:e2e"];
 const PARTS: Record<string, string[]> = {
   all: [...new Set([...VERIFY, ...E2E])],
@@ -28,7 +36,7 @@ const PARTS: Record<string, string[]> = {
 };
 
 const part = process.argv[2] ?? "all";
-const steps = PARTS[part];
+let steps = PARTS[part];
 if (!steps) {
   console.error(`Unknown part "${part}": use verify, e2e or nothing.`);
   process.exit(2);
@@ -50,11 +58,6 @@ const services: Record<string, string> = {
   E2E_DATABASE_URL: `postgres://tracker:tracker@${host}:5432/tracker_e2e`,
   E2E_S3_ENDPOINT: `http://${host}:7070`,
 };
-const needed = Object.keys(services).filter((name) =>
-  name.startsWith("TEST_")
-    ? steps.includes("test:integration")
-    : steps.includes("test:e2e"),
-);
 
 // CI=true gives Playwright CI's time limits and its one retry everywhere. The
 // number of workers follows the machine's processors (playwright.config.ts).
@@ -96,6 +99,42 @@ function run(command: string, args: string[], extraEnv?: typeof login) {
   if (status !== 0) process.exit(status ?? 1);
 }
 
+/**
+ * What Déjà vu knows of a suite on this commit: `passed` only if every test of
+ * it did. Stops here if one failed. Without a clear answer, the suite runs.
+ */
+function hasPassed(suite: string) {
+  const { status, stdout } = spawnSync(
+    "scripts/dejavu",
+    ["check", "--suites", suite],
+    {
+      env: { ...env, ...login },
+      stdio: ["inherit", "pipe", "inherit"],
+      encoding: "utf8",
+    },
+  );
+  if (status !== 0) {
+    console.error(`== ${suite}: Déjà vu's check FAILED`);
+    process.exit(status ?? 1);
+  }
+  const passed = stdout.trim() === "passed";
+  console.log(
+    `== ${suite}: ${passed ? "every test passed on this commit before" : "has to run"}`,
+  );
+  return passed;
+}
+
+/** The commit that is checked out, and whether files differ from it. */
+function checkedOut() {
+  const { status, stdout } = spawnSync(
+    "git",
+    ["describe", "--always", "--abbrev=40", "--exclude=*", "--dirty"],
+    { env, stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" },
+  );
+  if (status !== 0) throw new Error("git can't say which commit this is");
+  return stdout.trim();
+}
+
 /** Runs a suite of dejavu.json: the tests that haven't passed on this commit. */
 function runSuite(suite: string) {
   const { suites } = JSON.parse(
@@ -113,16 +152,33 @@ function runSuite(suite: string) {
 
 const suiteOf = (step: string) => step.replace("test:", "");
 
-if (maySkip && steps.includes("test:unit")) {
-  // Fails here, before anything is installed, if a test already failed on this commit.
-  const suites = TESTS.map(suiteOf).join(",");
-  run("scripts/dejavu", ["check", "--suites", suites], login);
+if (maySkip) {
+  // Before anything is installed, so that a known failure stops here.
+  const passed = steps.filter(
+    (step) => TESTS.includes(step) && hasPassed(suiteOf(step)),
+  );
+  steps = steps.filter((step) => !passed.includes(step));
 }
+// Only the browser tests need `e2e`'s build. In `verify` it is a check itself.
+if (part === "e2e" && !steps.includes("test:e2e")) {
+  console.log("\n== Nothing to run (e2e)");
+  process.exit(0);
+}
+const needed = Object.keys(services).filter((name) =>
+  steps.includes(name.startsWith("TEST_") ? "test:integration" : "test:e2e"),
+);
 if (needed.some((name) => !process.env[name])) {
   run("docker", ["compose", "up", "--detach", "--wait", "postgres", "s3"]);
 }
 run("pnpm", ["install", "--frozen-lockfile"]);
+let built = "";
 for (const step of steps) {
+  if (step === "build") built = checkedOut();
+  // Git ignores the build, so Déjà vu can't see that it is of other code.
+  if (step === "test:e2e" && checkedOut() !== built) {
+    console.error("== The code changed during the build. Run this again.");
+    process.exit(1);
+  }
   if (TESTS.includes(step)) runSuite(suiteOf(step));
   else run("pnpm", [step]);
 }

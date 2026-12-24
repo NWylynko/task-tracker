@@ -57,7 +57,7 @@ jobs:
     permissions:
       contents: read
       packages: write # For `publish`, which pushes the image without a tag.
-      id-token: write # `verify` asks for it, but a release never uses it: every test runs.
+      id-token: write # `verify` and `e2e` ask for it, but a release never uses it: every test runs.
     uses: ./.github/workflows/ci.yml
 
   image-starts:
