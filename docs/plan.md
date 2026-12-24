@@ -115,6 +115,8 @@ itemKey, kind})` inside its transaction, so the event fires only on commit.
   ends on `stoppingSignal()` (`src/server/stopping.ts`), and its page asks
   another replica. Requests that are doing work finish.
   `/mcp` holds no streams: the server says its lists don't change.
+  Connections that never carried a request are closed, and every answer from
+  then on ends its connection, because a proxy would keep both open.
 - **Search.** Postgres full-text search: a weighted `tsvector` (key and title
   weighted A, description B, comments and questions C), GIN indexes and
   `websearch_to_tsquery` (quotes, `-exclude`, `OR`), plus `pg_trgm` for

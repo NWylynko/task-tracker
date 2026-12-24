@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { request, type IncomingMessage } from "node:http";
+import { Agent, get, request, type IncomingMessage } from "node:http";
+import { connect } from "node:net";
 import { text } from "node:stream/consumers";
 import { createItem, createProject, expect, test, uniqueKey } from "./fixtures";
 import {
@@ -11,6 +12,9 @@ import {
 } from "./support/agent";
 import { appEnv } from "./support/app-env";
 import { STOPPING_PORT, STOPPING_URL } from "./support/settings";
+
+// One after the other: they stop a server on the same port.
+test.describe.configure({ mode: "default" });
 
 /** A server of this test's own, on the database the others use. */
 async function startServer() {
@@ -29,8 +33,28 @@ async function startServer() {
   return server;
 }
 
+/** A spare connection, as proxies and browsers open: it never sends anything. */
+async function unusedConnection() {
+  const socket = connect(STOPPING_PORT, "127.0.0.1");
+  await once(socket, "connect");
+  // The server takes connections in order, so once it answers on a later one
+  // it has this one too.
+  await (await fetch(`${STOPPING_URL}/healthz`)).text();
+  return socket;
+}
+
+/** Asks on the agent's one connection. Says if it can be used again. */
+async function askAgain(agent: Agent) {
+  const [response] = (await once(
+    get(`${STOPPING_URL}/healthz`, { agent }),
+    "response",
+  )) as [IncomingMessage];
+  await text(response);
+  return response.headers.connection;
+}
+
 /** A sign-in request the server has started on but not fully received. */
-async function halfSentRequest() {
+async function halfSentRequest(connection: Agent | false = false) {
   const agent = await registerAgent("Half-sent Agent", STOPPING_URL);
   const authorized = (await (await fetch(agent.authorizeUrl)).json()) as {
     url: string;
@@ -39,7 +63,7 @@ async function halfSentRequest() {
   const body = JSON.stringify({ query });
   const sending = request(`${STOPPING_URL}/connect/start`, {
     method: "POST",
-    agent: false,
+    agent: connection,
     headers: { "content-type": "application/json", expect: "100-continue" },
   });
   const answered = once(sending, "response") as Promise<[IncomingMessage]>;
@@ -49,7 +73,11 @@ async function halfSentRequest() {
   return async () => {
     sending.end(body.slice(20));
     const [response] = await answered;
-    return { status: response.statusCode, body: await text(response) };
+    return {
+      status: response.statusCode,
+      body: await text(response),
+      connection: response.headers.connection,
+    };
   };
 }
 
@@ -100,6 +128,33 @@ test("a server told to stop lets go of waiting pages, finishes its work and exit
     expect(callback.searchParams.get("code")).toBeTruthy();
   } finally {
     await agentContext.close();
+    server.kill("SIGKILL");
+  }
+});
+
+test("a server told to stop closes connections that a proxy keeps open", async () => {
+  const server = await startServer();
+  // Keeps one connection for all its requests, as a proxy does.
+  const proxy = new Agent({ keepAlive: true, maxSockets: 1 });
+  const unused = await unusedConnection();
+  try {
+    expect(await askAgain(proxy)).toBe("keep-alive");
+    const finishSending = await halfSentRequest(proxy);
+
+    const exited = once(server, "exit");
+    const unusedClosed = once(unused, "close");
+    server.kill("SIGTERM");
+
+    await unusedClosed;
+    expect(server.exitCode, "still finishing its work").toBeNull();
+    const finished = await finishSending();
+    expect(finished.status, finished.body).toBe(200);
+    // So that the proxy doesn't send its next request on it.
+    expect(finished.connection).toBe("close");
+    expect(await exited).toEqual([143, null]);
+  } finally {
+    unused.destroy();
+    proxy.destroy();
     server.kill("SIGKILL");
   }
 });
