@@ -445,8 +445,13 @@ describe("MCP tool outputs (TT-5)", () => {
 
 describe("move_item claim: false (TT-16)", () => {
   it("moves to in_progress unclaimed and says so", async () => {
+    await ok("manage_project", {
+      action: "create",
+      key: "MIG",
+      name: "Migration",
+    });
     await ok("create_item", {
-      project: "OUT",
+      project: "MIG",
       title: "Migrated ticket",
       type: "feature",
       status: "todo",
@@ -454,7 +459,7 @@ describe("move_item claim: false (TT-16)", () => {
     const result = (await client.callTool({
       name: "move_item",
       arguments: {
-        key: "OUT-7",
+        key: "MIG-1",
         agent: "migrator",
         to: "in_progress",
         claim: false,
@@ -462,13 +467,13 @@ describe("move_item claim: false (TT-16)", () => {
     })) as ToolResult;
     expect(result.isError).toBeFalsy();
     expect(result.content[0]?.text).toContain(
-      "Moved OUT-7: todo → in_progress, unclaimed.",
+      "Moved MIG-1: todo → in_progress, unclaimed.",
     );
     expect(result.structuredContent).toMatchObject({
       status: "in_progress",
       claim: null,
     });
-    const claimed = await ok("claim_item", { key: "OUT-7", agent: "worker" });
+    const claimed = await ok("claim_item", { key: "MIG-1", agent: "worker" });
     expect(claimed).toMatchObject({
       alreadyClaimed: false,
       claim: { agent: "worker" },
@@ -478,11 +483,16 @@ describe("move_item claim: false (TT-16)", () => {
 
 describe("parents with sub-items (TT-15)", () => {
   it("claim_item and move_item return a note about them", async () => {
+    await ok("manage_project", {
+      action: "create",
+      key: "UMB",
+      name: "Umbrellas",
+    });
     const create = async (extra: Record<string, unknown> = {}) =>
       String(
         (
           await ok("create_item", {
-            project: "OUT",
+            project: "UMB",
             title: "Umbrella work",
             type: "feature",
             status: "todo",

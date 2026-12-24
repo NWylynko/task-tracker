@@ -198,6 +198,9 @@ describe("agent sign-in (OAuth with PIN approval)", () => {
       await expect
         .poll(
           async () => {
+            // A transaction keeps the list of connections it saw first, and
+            // the sign-ins may still have to open theirs.
+            await sql`select pg_stat_clear_snapshot()`;
             const [row] = await sql<{ count: number }[]>`
               select count(*)::int as count from pg_stat_activity
               where wait_event_type = 'Lock' and datname = current_database()`;

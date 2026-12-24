@@ -1,0 +1,21 @@
+# Tells Déjà vu that a branch was deleted, so that its test results go a day
+# later. GitHub also runs this for branches it deletes itself after a merge,
+# always main's copy of this file. It checks out nothing and runs none of this
+# repository's code. The rules are in AGENTS.md ("CI rules"), checked by
+# tests/unit/workflows.test.ts.
+
+name: Deleted branches
+
+on: delete
+
+permissions: {}
+
+jobs:
+  report:
+    if: github.event.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write # Déjà vu's login. It can't read or write anything on GitHub.
+    steps:
+      - uses: NWylynko/deja-vu/deleted-branch@5d5b1bed21eeb7df0a141651f4dce14b6a1ad91f # v0.3.0
