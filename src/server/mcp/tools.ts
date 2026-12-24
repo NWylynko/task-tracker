@@ -41,6 +41,7 @@ import {
   postProgressInput,
   projectKeySchema,
   recordWorkInput,
+  removeWorkInput,
   releaseItemInput,
   removeLinkInput,
   repoSchema,
@@ -84,7 +85,12 @@ import { stageLabel } from "@/server/domain/pipeline";
 import { rankItem } from "@/server/domain/ranking";
 import { linkItems, unlinkItems } from "@/server/domain/relations";
 import { claimInsteadNote, finishNote } from "@/server/domain/umbrella";
-import { getStack, getStackInput, recordWork } from "@/server/domain/work";
+import {
+  getStack,
+  getStackInput,
+  recordWork,
+  removeWork,
+} from "@/server/domain/work";
 import { logger } from "@/server/logger";
 import { readGuide, SKILL_VERSION } from "./guide";
 import { UPLOAD_PARAM } from "./upload";
@@ -195,6 +201,7 @@ export const TOOL_NAMES = [
   "hold_item",
   "lift_hold",
   "record_work",
+  "remove_work",
   "get_stack",
   "post_progress",
   "add_comment",
@@ -484,7 +491,7 @@ export function registerTools(server: McpServer, connection: Connection) {
                   itemStateMarkdown(detail),
                   ...detail.workRecords.map(
                     (w) =>
-                      `Work: ${w.repo} \`${w.branch}\`${w.prNumber ? ` PR #${String(w.prNumber)}` : ""} ${w.state}`,
+                      `Work: ${w.repo} \`${w.branch}\`${w.prNumber ? ` PR #${String(w.prNumber)}` : ""} ${w.state}${w.alsoOn.length > 0 ? `, also on ${w.alsoOn.join(", ")}` : ""}`,
                   ),
                   detail.latestProgress
                     ? `Latest progress: ${detail.latestProgress.body}`
@@ -1084,7 +1091,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Record a branch or PR",
       description:
-        "Create or update the work record for (repo, branch) on a ticket: record the branch as soon as it exists, the PR as soon as it opens, keep state current (open, merged, closed), and set stackedOn when it is based on another branch or PR (possibly on another ticket). Only the claimant records branches and PRs; any agent may change the state of a branch already recorded (e.g. merged).",
+        "Create or update the work record for (repo, branch) on a ticket: record the branch as soon as it exists, the PR as soon as it opens, keep state current (open, merged, closed), and set stackedOn when it is based on another branch or PR (possibly on another ticket). When one branch finishes several tickets, call it once for each of them, with just repo and branch: it stays one branch, so its PR, state and stackedOn are the same on all of them, and a change through one shows on all. Only the claimant records branches and PRs, and changing the PR or stackedOn needs every ticket of the branch to be yours or unclaimed; any agent may change the state of a branch already recorded (e.g. merged).",
       input: withAgent(recordWorkInput),
       output: z.object({
         ref: z.string(),
@@ -1105,11 +1112,34 @@ export function registerTools(server: McpServer, connection: Connection) {
   );
 
   tool(
+    "remove_work",
+    {
+      title: "Take a branch off a ticket",
+      description:
+        "Take a branch (and its PR) off a ticket it was recorded on by mistake. It stays as it is on its other tickets. Refused when this is its only ticket: record it on the right one first, or set its state to closed if the branch was given up.",
+      input: withAgent(removeWorkInput),
+      output: z.object({
+        key: z.string(),
+        ref: z.string(),
+        stillOn: z.array(z.string()),
+      }),
+      annotations: { ...UPSERT, destructiveHint: true },
+    },
+    async (args) => {
+      const result = await removeWork(actorFor(args.agent), args);
+      return {
+        text: `Removed ${result.ref} from ${result.key}. It is still on ${result.stillOn.join(", ")}.`,
+        data: result,
+      };
+    },
+  );
+
+  tool(
     "get_stack",
     {
       title: "Get a stack",
       description:
-        "The whole stack around a branch or PR, across tickets, base first: what it is based on, and everything stacked on it that needs a rebase when it merges.",
+        "The whole stack around a branch or PR, across tickets, base first, each with every ticket it is on: what it is based on, and everything stacked on it that needs a rebase when it merges.",
       input: getStackInput,
       output: stackOut,
       annotations: READ,
@@ -1119,7 +1149,7 @@ export function registerTools(server: McpServer, connection: Connection) {
       const text = stack.nodes
         .map(
           (node) =>
-            `${"  ".repeat(node.depth)}- ${node.ref === stack.focus ? "**" : ""}${node.ref}${node.ref === stack.focus ? "**" : ""} ${node.state} — ${node.item.key} ${node.item.title} (${node.item.status})`,
+            `${"  ".repeat(node.depth)}- ${node.ref === stack.focus ? "**" : ""}${node.ref}${node.ref === stack.focus ? "**" : ""} ${node.state} — ${node.items.map((item) => `${item.key} ${item.title} (${item.status})`).join("; ")}`,
         )
         .join("\n");
       return { text, data: toStackOut(stack) };

@@ -250,6 +250,16 @@ export function describeActivity(
           ) : null}
         </>
       );
+    case "work_removed":
+      return (
+        <>
+          took{" "}
+          <span className="font-mono text-xs text-foreground">
+            {str(data.ref)}
+          </span>{" "}
+          off this ticket
+        </>
+      );
     case "work_updated": {
       const changes = (data.changes ?? {}) as Record<string, Change>;
       const parts = Object.entries(changes).map(([field, change]) => {

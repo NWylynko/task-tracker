@@ -286,8 +286,14 @@ describe("MCP server", () => {
       repo: "acme/api",
       ref: "#12",
     });
-    const nodes = stack.nodes as { ref: string; item: { key: string } }[];
-    expect(nodes.map((n) => n.item.key)).toEqual(["MCP-1", "MCP-2"]);
+    const nodes = stack.nodes as {
+      ref: string;
+      items: { key: string }[];
+    }[];
+    expect(nodes.map((n) => n.items.map((i) => i.key))).toEqual([
+      ["MCP-1"],
+      ["MCP-2"],
+    ]);
 
     const mine = await ok(client, "my_work", { agent: "fixer-1" });
     const minePayload = mine.items as {
@@ -487,6 +493,19 @@ describe("search_items updatedSince (TT-71)", () => {
       await ok(client, name, { ...args, agent });
       const changed = await search({ updatedSince: since });
       expect(keys(changed), name).toEqual([key]);
+      since = changed.items[0]?.updatedAt ?? "";
+    }
+    // A shared branch is a change to all its tickets (TT-75).
+    const shared = { key: "SINCE-2", ...branch };
+    for (const [name, args] of [
+      ["record_work", shared],
+      ["record_work", { ...shared, state: "closed" }],
+      ["remove_work", shared],
+    ] as const) {
+      expect(keys(await search({ updatedSince: since })), name).toEqual([]);
+      await ok(client, name, { ...args, agent });
+      const changed = await search({ updatedSince: since });
+      expect(keys(changed).sort(), name).toEqual(["SINCE-1", "SINCE-2"]);
       since = changed.items[0]?.updatedAt ?? "";
     }
     // A relation is a change to both its tickets, added or removed (TT-72).

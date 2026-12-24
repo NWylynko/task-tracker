@@ -387,6 +387,12 @@ export const recordWorkInput = z.object({
     ),
 });
 
+export const removeWorkInput = recordWorkInput.pick({
+  key: true,
+  repo: true,
+  branch: true,
+});
+
 /* --------------------------------------------------------------- comments */
 
 export const addCommentInput = z.object({

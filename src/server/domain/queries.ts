@@ -32,6 +32,7 @@ import {
   labels,
   projects,
   questions,
+  workRecordItems,
   workRecords,
   type ActorKind,
   type CommentKind,
@@ -57,7 +58,7 @@ import {
   type AllowedMove,
 } from "./pipeline";
 import { PRIORITY_ORDER } from "./ranking";
-import { workRef } from "./work";
+import { ticketsOf, workOf, workRef } from "./work";
 
 /* ---------------------------------------------------------- blocker rule */
 
@@ -82,7 +83,8 @@ function blockerDone(
     tx
       .select({ one: sql`1` })
       .from(record)
-      .where(and(eq(record.itemId, blocker.id), where));
+      .innerJoin(workRecordItems, eq(workRecordItems.workRecordId, record.id))
+      .where(and(eq(workRecordItems.itemId, blocker.id), where));
   // coalesce: holdKind is nullable, and NOT (NULL) would silently unblock.
   return sql`coalesce(${or(
     eq(blocker.status, "live"),
@@ -206,11 +208,16 @@ export type LinkView = {
   addedAt: Date;
 };
 
+/** A branch below or above another one, with all its tickets. */
+export type StackLink = { ref: string; itemKeys: string[]; state: WorkState };
+
 export type WorkRecordView = WorkChip & {
   id: string;
   prTitle: string | null;
-  stackedOn: { ref: string; itemKey: string; state: WorkState } | null;
-  stackedBy: { ref: string; itemKey: string; state: WorkState }[];
+  /** The other tickets this branch finishes. */
+  alsoOn: string[];
+  stackedOn: StackLink | null;
+  stackedBy: StackLink[];
   latestProgress: CommentView | null;
   updatedAt: Date;
 };
@@ -371,11 +378,7 @@ async function summarize(
         ),
       )
       .groupBy(questions.itemId),
-    tx
-      .select()
-      .from(workRecords)
-      .where(inArray(workRecords.itemId, ids))
-      .orderBy(asc(workRecords.createdAt)),
+    workOf(tx, ids),
     tx
       .select({
         parentId: items.parentId,
@@ -550,7 +553,8 @@ const hasOpenQuestion = sql<boolean>`exists (select 1 from ${questions}
 
 const hasWorkIn = (state: WorkState) =>
   sql`exists (select 1 from ${workRecords}
-    where ${workRecords.itemId} = ${items.id} and ${workRecords.state} = ${state})`;
+    join ${workRecordItems} on ${workRecordItems.workRecordId} = ${workRecords.id}
+    where ${workRecordItems.itemId} = ${items.id} and ${workRecords.state} = ${state})`;
 
 /** TT-7: merged and waiting for a deploy. */
 const isReadyToDeploy = sql<boolean>`(${items.status} = 'in_review'
@@ -1065,11 +1069,7 @@ export async function getItemDetail(
     .where(eq(questions.itemId, row.id))
     .orderBy(asc(questions.number));
 
-  const records = await tx
-    .select()
-    .from(workRecords)
-    .where(eq(workRecords.itemId, row.id))
-    .orderBy(asc(workRecords.createdAt));
+  const records = await workOf(tx, [row.id]);
   const recordIds = records.map((record) => record.id);
   const baseIds = records.flatMap((record) =>
     record.stackedOnId ? [record.stackedOnId] : [],
@@ -1078,19 +1078,8 @@ export async function getItemDetail(
     recordIds.length + baseIds.length === 0
       ? []
       : await tx
-          .select({
-            id: workRecords.id,
-            repo: workRecords.repo,
-            branch: workRecords.branch,
-            prNumber: workRecords.prNumber,
-            state: workRecords.state,
-            stackedOnId: workRecords.stackedOnId,
-            itemNumber: items.number,
-            projectKey: projects.key,
-          })
+          .select()
           .from(workRecords)
-          .innerJoin(items, eq(workRecords.itemId, items.id))
-          .innerJoin(projects, eq(items.projectId, projects.id))
           .where(
             or(
               ...(baseIds.length ? [inArray(workRecords.id, baseIds)] : []),
@@ -1099,6 +1088,17 @@ export async function getItemDetail(
                 : []),
             ),
           );
+  const ticketsByRecord = await ticketsOf(
+    tx,
+    [...records, ...linked].map((record) => record.id),
+  );
+  const keysOf = (recordId: string) =>
+    (ticketsByRecord.get(recordId) ?? []).map((ticket) => ticket.key);
+  const toStackLink = (record: (typeof linked)[number]): StackLink => ({
+    ref: workRef(record),
+    itemKeys: keysOf(record.id),
+    state: record.state,
+  });
   const refs = new Map(records.map((record) => [record.id, workRef(record)]));
 
   const progressRows = await tx
@@ -1127,20 +1127,11 @@ export async function getItemDetail(
       prUrl: record.prUrl,
       prTitle: record.prTitle,
       state: record.state,
-      stackedOn: base
-        ? {
-            ref: workRef(base),
-            itemKey: formatKey(base.projectKey, base.itemNumber),
-            state: base.state,
-          }
-        : null,
+      alsoOn: keysOf(record.id).filter((key) => key !== summary.key),
+      stackedOn: base ? toStackLink(base) : null,
       stackedBy: linked
         .filter((entry) => entry.stackedOnId === record.id)
-        .map((entry) => ({
-          ref: workRef(entry),
-          itemKey: formatKey(entry.projectKey, entry.itemNumber),
-          state: entry.state,
-        })),
+        .map(toStackLink),
       latestProgress:
         progress.find((comment) => comment.workRef === workRef(record)) ?? null,
       updatedAt: record.updatedAt,
@@ -1253,15 +1244,7 @@ export async function getTimeline(
     ...(include.has("progress") ? (["progress"] as const) : []),
   ];
   const before = options.before;
-  const records = await tx
-    .select({
-      id: workRecords.id,
-      repo: workRecords.repo,
-      branch: workRecords.branch,
-      prNumber: workRecords.prNumber,
-    })
-    .from(workRecords)
-    .where(eq(workRecords.itemId, item.id));
+  const records = await workOf(tx, [item.id]);
   const refs = new Map(records.map((record) => [record.id, workRef(record)]));
   const commentRows =
     kinds.length === 0

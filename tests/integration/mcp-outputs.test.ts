@@ -265,6 +265,17 @@ describe("MCP tool outputs (TT-5)", () => {
       branch: "fix/top",
       stackedOn: "#7",
     });
+    const shared = { key: "OUT-2", repo: "acme/api", branch: "fix/base" };
+    await ok("record_work", shared);
+    const onBoth = await ok("get_item", { key: "OUT-2" });
+    expect(onBoth.workRecords).toMatchObject([
+      { ref: "acme/api#7", alsoOn: ["OUT-1"], stackedBy: [{}] },
+    ]);
+    expect(await ok("remove_work", shared)).toEqual({
+      key: "OUT-2",
+      ref: "acme/api#7",
+      stillOn: ["OUT-1"],
+    });
     await ok("post_progress", {
       key: "OUT-1",
       agent: "fixer",

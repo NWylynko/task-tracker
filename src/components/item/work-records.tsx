@@ -1,5 +1,11 @@
-import { CornerDownRightIcon, GitBranchIcon, LayersIcon } from "lucide-react";
+import {
+  CornerDownRightIcon,
+  GitBranchIcon,
+  LayersIcon,
+  TicketIcon,
+} from "lucide-react";
 import Link from "next/link";
+import { Fragment } from "react";
 import { RelativeTime, WorkChipView } from "@/components/item-meta";
 import type { WorkRecordView } from "@/server/domain/queries";
 
@@ -39,24 +45,19 @@ export function WorkRecords({
             <GitBranchIcon className="mr-1 inline size-3 align-[-2px]" />
             {record.repo} · {record.branch}
           </p>
+          {record.alsoOn.length > 0 ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              <TicketIcon className="mr-1 inline size-3 align-[-2px]" />
+              Also on <TicketLinks keys={record.alsoOn} />
+            </p>
+          ) : null}
           {record.stackedOn ? (
             <p className="mt-1 text-xs text-muted-foreground">
               <LayersIcon className="mr-1 inline size-3 align-[-2px]" />
               Stacked on{" "}
               <span className="font-mono">{record.stackedOn.ref}</span> (
               {record.stackedOn.state})
-              {record.stackedOn.itemKey !== itemKey ? (
-                <>
-                  {" "}
-                  in{" "}
-                  <Link
-                    href={`/${record.stackedOn.itemKey}`}
-                    className="font-mono hover:underline"
-                  >
-                    {record.stackedOn.itemKey}
-                  </Link>
-                </>
-              ) : null}
+              <InTickets itemKey={itemKey} keys={record.stackedOn.itemKeys} />
             </p>
           ) : null}
           {record.stackedBy.map((child) => (
@@ -64,18 +65,7 @@ export function WorkRecords({
               <CornerDownRightIcon className="mr-1 inline size-3 align-[-2px]" />
               <span className="font-mono">{child.ref}</span> ({child.state})
               stacks on this
-              {child.itemKey !== itemKey ? (
-                <>
-                  {" "}
-                  in{" "}
-                  <Link
-                    href={`/${child.itemKey}`}
-                    className="font-mono hover:underline"
-                  >
-                    {child.itemKey}
-                  </Link>
-                </>
-              ) : null}
+              <InTickets itemKey={itemKey} keys={child.itemKeys} />
             </p>
           ))}
           {record.latestProgress ? (
@@ -87,4 +77,26 @@ export function WorkRecords({
       ))}
     </ul>
   );
+}
+
+/** Where a stacked branch is, unless this ticket has it too. */
+function InTickets({ itemKey, keys }: { itemKey: string; keys: string[] }) {
+  if (keys.includes(itemKey)) return null;
+  return (
+    <>
+      {" "}
+      in <TicketLinks keys={keys} />
+    </>
+  );
+}
+
+function TicketLinks({ keys }: { keys: string[] }) {
+  return keys.map((key, index) => (
+    <Fragment key={key}>
+      {index > 0 ? ", " : null}
+      <Link href={`/${key}`} className="font-mono hover:underline">
+        {key}
+      </Link>
+    </Fragment>
+  ));
 }

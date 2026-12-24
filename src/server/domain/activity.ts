@@ -22,6 +22,7 @@ export type ActivityKind =
   | "link_removed"
   | "work_recorded"
   | "work_updated"
+  | "work_removed"
   | "attachment_added"
   | "attachment_removed";
 

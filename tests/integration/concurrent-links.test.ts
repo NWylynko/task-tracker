@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { describe, expect, it } from "vitest";
 import {
+  claimItem,
   createItem,
   holdItem,
   triageItem,
@@ -28,8 +29,13 @@ async function tickets(project: string): Promise<[string, string, string]> {
   return [await create(), await create(), await create()];
 }
 
-const work = (key: string, branch: string, stackedOn?: string) =>
-  recordWork(agent("fixer-1"), {
+const work = (
+  key: string,
+  branch: string,
+  stackedOn?: string,
+  by = "fixer-1",
+) =>
+  recordWork(agent(by), {
     key,
     repo: "acme/web",
     branch,
@@ -118,6 +124,46 @@ describe("two calls at the same time", () => {
       { branch: "a", base: "c" },
       { branch: "b", base: "a" },
       { branch: "c", base: null },
+    ]);
+  });
+
+  it("record one new branch on two tickets, then its state (TT-75)", async () => {
+    const [one, two] = await tickets("SHARE");
+    await claimItem(agent("fixer-1"), { key: one });
+    await claimItem(agent("fixer-2"), { key: two });
+
+    const added = await together(
+      lockTicket(one),
+      () => work(one, "shared"),
+      () => work(two, "shared", undefined, "fixer-2"),
+    );
+    expect(await outcome(added.one)).toMatchObject({ key: one, created: true });
+    expect(await outcome(added.two)).toMatchObject({ key: two, created: true });
+
+    // Each locks both tickets, starting from the other one.
+    const state = (key: string, by: string, to: string) =>
+      recordWork(agent(by), {
+        key,
+        repo: "acme/web",
+        branch: "shared",
+        state: to,
+      });
+    const set = await together(
+      lockTicket(two),
+      () => state(one, "fixer-1", "closed"),
+      () => state(two, "fixer-2", "merged"),
+    );
+    await outcome(set.one);
+    await outcome(set.two);
+
+    const records = await database.sql`
+      select record.state, item.number from work_records record
+      join work_record_items link on link.work_record_id = record.id
+      join items item on item.id = link.item_id
+      where record.branch = 'shared' order by item.number`;
+    expect([...records]).toEqual([
+      { state: "merged", number: 1 },
+      { state: "merged", number: 2 },
     ]);
   });
 
