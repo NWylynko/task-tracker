@@ -354,7 +354,7 @@ async function pausableReact(page: Page) {
     const pause: Window["reactPause"] = { armed: false };
     window.reactPause = pause;
     let skipped = 0;
-    let posted = false;
+    let posts = 0;
     const now = performance.now.bind(performance);
     performance.now = () => {
       if (pause.armed) skipped += 1;
@@ -374,16 +374,18 @@ async function pausableReact(page: Page) {
       this: MessagePort,
       message: unknown,
     ) {
-      posted = true;
+      posts += 1;
       // Posted while handling the last one: React isn't finished.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       if (pause.armed && window.event?.type === "message") {
         pause.armed = false;
         pause.resume = async () => {
           post.call(this, message);
+          let before: number;
           do {
-            posted = false;
+            before = posts;
             await nextTurn();
-          } while (posted);
+          } while (posts > before);
         };
         return;
       }
