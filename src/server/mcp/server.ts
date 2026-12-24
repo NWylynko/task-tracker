@@ -60,7 +60,17 @@ export function connectionFromAuth(authInfo: AuthInfo | undefined): Connection {
 export async function createTrackerServer(connection: Connection) {
   const server = new McpServer(
     { name: "task-tracker", version: SKILL_VERSION },
-    { instructions: serverInstructions() },
+    {
+      instructions: serverInstructions(),
+      // The lists only change with a deploy. The SDK would say they can change
+      // at any time, and a client listening for that holds a request open that
+      // never ends, which keeps a stopping server from exiting (TT-62).
+      capabilities: {
+        tools: { listChanged: false },
+        resources: { listChanged: false },
+        prompts: { listChanged: false },
+      },
+    },
   );
 
   registerTools(server, connection);

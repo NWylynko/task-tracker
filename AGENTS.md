@@ -25,6 +25,10 @@ A reader (the review agent's Cloudflare service token) sees every page and must 
 - **A new route under `/api`** is closed to a reader until it is listed in `src/server/auth/reader.ts`.
 - **A new read-only action** also goes in `OPEN_TO_A_READER` in `tests/e2e/review-agent.spec.ts`, which calls every action in the build as a reader.
 
+## Stopping
+
+On SIGTERM Next.js waits for every open request, and the pod is killed after 30 s. A route that holds a request open until something happens (a stream, a long poll) must end on `stoppingSignal()` from `src/server/stopping.ts` and send `connection: close`. A request that is doing work ignores the signal and finishes.
+
 ## CI rules
 
 Agents write the pull requests and they merge on green checks, so CI treats every PR as untrusted. `tests/unit/workflows.test.ts` checks the first three rules.

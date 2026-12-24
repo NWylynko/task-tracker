@@ -1,36 +1,14 @@
 import { availableParallelism } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
-import { DEV_S3 } from "./tests/support/s3";
+import { appEnv } from "./tests/e2e/support/app-env";
 import {
-  AUDIENCE,
   BASE_URL,
-  DATABASE_URL,
   E2E_PORT,
   NO_READER_PORT,
   NO_READER_URL,
   REVIEW_AGENT_CLIENT_ID,
-  S3_BUCKET,
-  S3_ENDPOINT,
   STUB_URL,
-  TEAM_DOMAIN,
 } from "./tests/e2e/support/settings";
-
-const appEnv = {
-  NODE_ENV: "production",
-  HOSTNAME: "127.0.0.1",
-  AUTH_DEV_BYPASS: "false",
-  DATABASE_URL,
-  BETTER_AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-e2e",
-  CF_ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
-  CF_ACCESS_AUD: AUDIENCE,
-  CF_ACCESS_CERTS_URL: `${STUB_URL}/cdn-cgi/access/certs`,
-  OWNER_NAME: "Owner",
-  LOG_LEVEL: "warn",
-  S3_ENDPOINT,
-  S3_BUCKET,
-  S3_ACCESS_KEY_ID: DEV_S3.accessKeyId,
-  S3_SECRET_ACCESS_KEY: DEV_S3.secretAccessKey,
-};
 
 /**
  * End-to-end tests against the production (standalone) build. Cloudflare Access is replaced

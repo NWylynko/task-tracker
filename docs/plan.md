@@ -110,6 +110,11 @@ itemKey, kind})` inside its transaction, so the event fires only on commit.
   stay under Cloudflare's idle timeout. A client hook refreshes the page
   (`router.refresh()`, throttled) when an event touches what's on screen.
   This works across replicas, because the events go through Postgres.
+- **Stopping.** On SIGTERM Next.js waits for every open request, so a request
+  that only waits for something to happen (`/api/events`, `/connect/wait`)
+  ends on `stoppingSignal()` (`src/server/stopping.ts`), and its page asks
+  another replica. Requests that are doing work finish.
+  `/mcp` holds no streams: the server says its lists don't change.
 - **Search.** Postgres full-text search: a weighted `tsvector` (key and title
   weighted A, description B, comments and questions C), GIN indexes and
   `websearch_to_tsquery` (quotes, `-exclude`, `OR`), plus `pg_trgm` for

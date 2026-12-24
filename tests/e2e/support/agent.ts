@@ -22,8 +22,8 @@ export const CALLBACK = "http://localhost:47011/callback";
 const freshIp = () =>
   `10.${[256, 256, 256].map((n) => randomInt(n)).join(".")}`;
 
-export async function registerAgent(name = "E2E Agent") {
-  const response = await fetch(`${BASE_URL}/api/auth/oauth2/register`, {
+export async function registerAgent(name = "E2E Agent", baseUrl = BASE_URL) {
+  const response = await fetch(`${baseUrl}/api/auth/oauth2/register`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -43,7 +43,7 @@ export async function registerAgent(name = "E2E Agent") {
   const { client_id } = (await response.json()) as { client_id: string };
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
-  const authorizeUrl = new URL(`${BASE_URL}/api/auth/oauth2/authorize`);
+  const authorizeUrl = new URL(`${baseUrl}/api/auth/oauth2/authorize`);
   authorizeUrl.search = new URLSearchParams({
     response_type: "code",
     client_id,
@@ -52,7 +52,7 @@ export async function registerAgent(name = "E2E Agent") {
     code_challenge_method: "S256",
     state: "e2e-state",
     scope: "offline_access",
-    resource: MCP_URL,
+    resource: `${baseUrl}/mcp`,
   }).toString();
   return {
     clientId: client_id,
