@@ -31,6 +31,7 @@ A page and its event stream each carry a change marker (`src/server/realtime/cha
 
 - **Await `getViewer()` before a page reads anything.** It takes the page's marker, which has to come before every read.
 - **Write through `mutation()` and emit an event.** The marker only covers the moment before the stream opens. After that the page hears of events alone.
+- **`affectsPage()` also decides about pages that aren't open.** Next.js keeps the pages you leave and shows them again on Back and Forward. `src/lib/kept-pages.ts` refreshes one only if a change since then affects it, so a page that shows something new must be told there.
 
 ## Stopping
 
