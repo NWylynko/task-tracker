@@ -1,15 +1,19 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { KeptPages } from "@/lib/kept-pages";
 import { liveRefreshDelay } from "@/lib/local-actions";
 import { affectsPage } from "@/lib/live-relevance";
-import { NAVIGATION_STARTED } from "@/lib/navigation-started";
+import {
+  NAVIGATION_STARTED,
+  type NavigationStarted,
+} from "@/lib/navigation-started";
 import { cn } from "@/lib/utils";
 import type { TrackerEvent } from "@/server/domain/events";
 
@@ -29,6 +33,9 @@ const SETTLE_MS = 300;
  * `marker` is how far the database was before the page was read
  * (src/server/realtime/change-marker.ts). The stream says how far it is when
  * it opens: if that differs, the page may have missed a change.
+ *
+ * Going back or forward shows a page Next.js kept. It is refreshed if it missed
+ * a change that didn't concern the pages open since (src/lib/kept-pages.ts).
  */
 export function LiveUpdates({ marker }: { marker: string }) {
   const router = useRouter();
@@ -37,14 +44,26 @@ export function LiveUpdates({ marker }: { marker: string }) {
     shown.current = marker;
   }, [marker]);
   const [state, setState] = useState<State>("connecting");
+  const [kept] = useState(() => new KeptPages());
+  /** The page a link is opening, and when that started. */
+  const following = useRef<{ href: string; since: number } | null>(null);
+
+  const pathname = usePathname();
+  const search = useSearchParams();
+  useEffect(() => {
+    // Only now: a link that is overtaken by another never opens its page.
+    const link = following.current;
+    if (link?.href === window.location.href) kept.open(link.href, link.since);
+    following.current = null;
+  }, [kept, pathname, search]);
 
   useEffect(() => {
     const source = new EventSource("/api/events");
     let timer: ReturnType<typeof setTimeout> | undefined;
     let last = 0;
     let missed = false;
-    // The page a link is opening, or opened last. It can be read before a
-    // change and still arrive after it, while the address is the old page's.
+    // The page being opened, or opened last. It can be read before a change
+    // and still arrive after it, while the address is the old page's.
     let opening = "";
 
     function schedule(delay: number) {
@@ -67,12 +86,13 @@ export function LiveUpdates({ marker }: { marker: string }) {
         return;
       }
       last = Date.now();
+      kept.refreshed();
       router.refresh();
     }
 
-    function refresh() {
+    function refresh(delay = SETTLE_MS) {
       // Coalesce bursts (an agent's triage is several changes in a row).
-      if (timer === undefined) schedule(SETTLE_MS);
+      if (timer === undefined) schedule(delay);
     }
 
     source.addEventListener("ready", (message: MessageEvent<string>) => {
@@ -88,6 +108,7 @@ export function LiveUpdates({ marker }: { marker: string }) {
       } catch {
         return;
       }
+      kept.changed(event);
       if (
         affectsPage(event, window.location.pathname) ||
         affectsPage(event, opening)
@@ -110,8 +131,13 @@ export function LiveUpdates({ marker }: { marker: string }) {
     document.addEventListener("visibilitychange", onVisibility);
 
     function onNavigation(event: Event) {
-      const url = (event as CustomEvent<string>).detail;
-      opening = new URL(url, window.location.href).pathname;
+      const { url, type } = (event as CustomEvent<NavigationStarted>).detail;
+      const { href, pathname } = new URL(url, window.location.href);
+      opening = pathname;
+      following.current =
+        type === "traverse" ? null : { href, since: kept.now() };
+      // Next.js shows the kept page first, then the refresh updates it.
+      if (type === "traverse" && kept.isOutdated(href)) refresh(0);
     }
     window.addEventListener(NAVIGATION_STARTED, onNavigation);
 
@@ -121,7 +147,7 @@ export function LiveUpdates({ marker }: { marker: string }) {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener(NAVIGATION_STARTED, onNavigation);
     };
-  }, [router]);
+  }, [router, kept]);
 
   const label =
     state === "live"

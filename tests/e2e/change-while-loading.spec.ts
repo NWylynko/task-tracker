@@ -5,7 +5,8 @@ import { callTool, signInAgent } from "./support/agent";
 /**
  * TT-78: a change saved after a page was rendered but before the browser would
  * hear of it. Each test holds back a request or a response, so the change
- * always falls in that moment.
+ * always falls in that moment. The last ones are about pages that Next.js
+ * kept while another was open (TT-79).
  */
 
 /** A promise and the function that fulfils it. */
@@ -43,6 +44,39 @@ async function heardOf(page: Page, itemKey: string, change: string) {
       }),
     [itemKey, change],
   );
+}
+
+/**
+ * Replaces the page's event stream with one the test sends changes on. Others
+ * write to the same database, and a refresh for them would hide a missed one.
+ */
+async function replaceStream(page: Page) {
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      constructor() {
+        super();
+        Object.assign(window, { stream: this });
+      }
+      close() {
+        // Nothing to close.
+      }
+    } as unknown as typeof EventSource;
+  });
+  /** The page hears of a comment on a ticket of this project. */
+  return async (projectKey: string) => {
+    await page.waitForFunction(() => "stream" in window);
+    await page.evaluate((project) => {
+      const data = JSON.stringify({
+        type: "item",
+        projectKey: project,
+        itemKey: `${project}-1`,
+        change: "comment",
+      });
+      (window as unknown as { stream: EventTarget }).stream.dispatchEvent(
+        new MessageEvent("change", { data }),
+      );
+    }, projectKey);
+  };
 }
 
 const liveStatus = (page: Page) => page.getByTestId("live-status");
@@ -261,4 +295,160 @@ test("a page is rendered again only if something was saved, and keeps what is ty
   await expect(tab.getByText("A whole thought")).toBeVisible();
   await expect(comment).toHaveValue("Half a thought");
   expect(await tab.evaluate(() => window.scrollY)).toBe(300);
+});
+
+test("going back shows what changed while another page was open", async ({
+  page,
+  context,
+  browser,
+}) => {
+  const key = uniqueKey();
+  await createProject(page, key);
+  const itemKey = await createItem(page, "Left while it changes", {
+    description: Array.from({ length: 80 }, (_, n) => `Line ${String(n)}`).join(
+      "\n\n",
+    ),
+  });
+  const agent = await signInAgent(browser, page, `back-${key}`);
+
+  const tab = await context.newPage();
+  const hear = await replaceStream(tab);
+  await tab.goto(`/${itemKey}`);
+  const comment = tab.getByPlaceholder(/^Leave a comment/);
+  await comment.fill("Half a thought");
+  await tab.evaluate(() => {
+    window.scrollTo(0, 300);
+  });
+  const sidebar = tab.getByRole("navigation", { name: "Main" });
+  await sidebar.getByRole("link", { name: "Settings" }).click();
+  await expect(tab).toHaveURL(/\/settings$/);
+  await expect(tab.getByText(`back-${key}`)).toBeVisible();
+
+  await callTool(agent, "add_comment", {
+    key: itemKey,
+    agent: "early-bird",
+    body: "Said while Settings was open",
+  });
+  await hear(key);
+  // Holds the new version of the ticket back until a dialog is open.
+  const typed = signal();
+  await tab.route(
+    (url) => url.pathname === `/${itemKey}`,
+    async (route) => {
+      await typed.fired;
+      await route.continue();
+    },
+  );
+  await tab.goBack();
+  await expect(comment).toHaveValue("Half a thought");
+  await expect.poll(() => tab.evaluate(() => window.scrollY)).toBe(300);
+  await tab.keyboard.press("ControlOrMeta+k");
+  const search = tab.getByRole("dialog").getByRole("combobox");
+  await search.fill("half a search");
+  typed.fire();
+  await expect(tab.getByText("Said while Settings was open")).toBeAttached();
+  await expect(search).toHaveValue("half a search");
+  await tab.keyboard.press("Escape");
+  await expect(comment).toHaveValue("Half a thought");
+  expect(await tab.evaluate(() => window.scrollY)).toBe(300);
+  await agent.close();
+});
+
+test("going forward shows what changed while another page was open", async ({
+  page,
+  context,
+  browser,
+}) => {
+  const key = uniqueKey();
+  await createProject(page, key);
+  const itemKey = await createItem(page, "Returned to while it changes");
+  const agent = await signInAgent(browser, page, `forward-${key}`);
+
+  const tab = await context.newPage();
+  const hear = await replaceStream(tab);
+  await tab.goto("/settings");
+  await tab
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: new RegExp(`Project ${key}`) })
+    .click();
+  await tab.getByRole("link", { name: "Returned to while it changes" }).click();
+  await expect(tab).toHaveURL(new RegExp(`/${itemKey}$`));
+  await expect(tab.getByPlaceholder(/^Leave a comment/)).toBeVisible();
+  // Past the board: a comment concerns it too, but not Settings.
+  await tab.evaluate(() => {
+    window.history.go(-2);
+  });
+  await expect(tab).toHaveURL(/\/settings$/);
+
+  await callTool(agent, "add_comment", {
+    key: itemKey,
+    agent: "early-bird",
+    body: "Said while Settings was open",
+  });
+  await hear(key);
+  await tab.evaluate(() => {
+    window.history.go(2);
+  });
+  await expect(tab).toHaveURL(new RegExp(`/${itemKey}$`));
+  await expect(tab.getByText("Said while Settings was open")).toBeVisible();
+  await agent.close();
+});
+
+test("going back renders a page again only if it may have changed since", async ({
+  page,
+  context,
+}) => {
+  const key = uniqueKey();
+  await createProject(page, key);
+
+  const tab = await context.newPage();
+  const hear = await replaceStream(tab);
+  let renders = 0;
+  tab.on("request", (request) => {
+    const headers = request.headers();
+    if (headers.rsc && !headers["next-router-prefetch"]) renders += 1;
+  });
+  const sidebar = tab.getByRole("navigation", { name: "Main" });
+  const settings = tab.getByRole("heading", { name: "Settings", level: 1 });
+  const board = tab.getByRole("heading", {
+    name: new RegExp(`Project ${key}`),
+  });
+  const openSettings = async () => {
+    await sidebar.getByRole("link", { name: "Settings" }).click();
+    await expect(settings).toBeVisible();
+  };
+  /** Goes back to the board, and lets every refresh that is due go out. */
+  const rendersOnBack = async () => {
+    await tab.waitForLoadState("networkidle");
+    const before = renders;
+    await tab.goBack();
+    await expect(board).toBeVisible();
+    await tab.clock.runFor(5_000);
+    await tab.waitForLoadState("networkidle");
+    return renders - before;
+  };
+
+  await tab.clock.install();
+  await tab.goto(`/projects/${key}`);
+  await openSettings();
+  expect(await rendersOnBack(), "nothing changed").toBe(0);
+
+  await openSettings();
+  await hear("OTHER");
+  expect(await rendersOnBack(), "another project changed").toBe(0);
+
+  await openSettings();
+  await hear(key);
+  await sidebar
+    .getByRole("link", { name: new RegExp(`Project ${key}`) })
+    .click();
+  await expect(board).toBeVisible();
+  await openSettings();
+  expect(await rendersOnBack(), "opened after the change").toBe(0);
+
+  await openSettings();
+  await hear(key);
+  expect(await rendersOnBack(), "changed since").toBe(1);
+  await openSettings();
+  expect(await rendersOnBack(), "already shown").toBe(0);
 });
