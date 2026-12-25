@@ -17,10 +17,21 @@ import { STOPPING_PORT, STOPPING_URL } from "./support/settings";
 // One after the other: they stop a server on the same port.
 test.describe.configure({ mode: "default" });
 
+/** How long the image keeps a connection without requests, in ms. */
+async function keepAliveTimeout() {
+  const dockerfile = await readFile("Dockerfile", "utf8");
+  return /KEEP_ALIVE_TIMEOUT=(\d+)/.exec(dockerfile)?.[1] ?? "";
+}
+
 /** A server of this test's own, on the database the others use. */
 async function startServer() {
   const server = spawn(process.execPath, [".next/standalone/server.js"], {
-    env: { ...appEnv, PORT: String(STOPPING_PORT), PUBLIC_URL: STOPPING_URL },
+    env: {
+      ...appEnv,
+      PORT: String(STOPPING_PORT),
+      PUBLIC_URL: STOPPING_URL,
+      KEEP_ALIVE_TIMEOUT: await keepAliveTimeout(),
+    },
     stdio: "inherit",
   });
   await expect
@@ -189,6 +200,28 @@ test("a server about to stop has proxies move to another one before it closes", 
   } finally {
     proxy.destroy();
     busyProxy.destroy();
+    server.kill("SIGKILL");
+  }
+});
+
+test("a proxy closes an idle connection before the server does, except at a stop", async () => {
+  const server = await startServer();
+  const idle = connect(STOPPING_PORT, "127.0.0.1");
+  try {
+    idle.write("GET /healthz HTTP/1.1\r\nhost: localhost\r\n\r\n");
+    const [answer] = (await once(idle, "data")) as [Buffer];
+    // What Node tells the client is what it does. cloudflared, like Go's own
+    // proxy, closes after 90 s: a request sent just as the server closes is lost.
+    const seconds = /^keep-alive: timeout=(\d+)/im.exec(answer.toString())?.[1];
+    expect(Number(seconds)).toBeGreaterThan(90);
+
+    const exited = once(server, "exit");
+    const closed = once(idle, "close");
+    server.kill("SIGTERM");
+    await closed;
+    expect(await exited).toEqual([143, null]);
+  } finally {
+    idle.destroy();
     server.kill("SIGKILL");
   }
 });

@@ -122,6 +122,8 @@ itemKey, kind})` inside its transaction, so the event fires only on commit.
   answers already end their connections, so a proxy has moved to another
   replica by the time SIGTERM closes what is left. A request sent on a
   connection as it closes is lost, and proxies don't send a `POST` again.
+  For the same reason the image keeps an idle connection for 100 s
+  (`KEEP_ALIVE_TIMEOUT`), longer than `cloudflared`'s 90 s, so the proxy closes it.
 - **Search.** Postgres full-text search: a weighted `tsvector` (key and title
   weighted A, description B, comments and questions C), GIN indexes and
   `websearch_to_tsquery` (quotes, `-exclude`, `OR`), plus `pg_trgm` for

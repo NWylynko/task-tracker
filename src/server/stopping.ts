@@ -33,7 +33,9 @@ export function stoppingSignal(): AbortSignal {
  * Node also closes idle connections at the stop. A proxy that is just sending a
  * request on one loses it, and doesn't send a POST again (TT-80). So the preStop
  * hook in deploy/k8s sends SIGUSR2 before the wait: from then on every
- * answer ends its connection, and none is in use when SIGTERM comes.
+ * answer ends its connection, and none is in use when SIGTERM comes. Only one
+ * that got no request in all that time is closed then. A request sent on it in
+ * that very moment is still lost, which is rare: it went unused for 10 s (TT-83).
  *
  * Next.js owns the server, so Node's own diagnostics channels say what is open.
  */
