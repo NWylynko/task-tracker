@@ -61,13 +61,15 @@ spec:
                 name: task-tracker
           securityContext: *containerSecurity
           # A stopping pod still gets new requests for a moment, until every
-          # node has taken it out of the Service. The app closes its port as
-          # soon as it is told to stop, so without this wait those requests are
-          # refused. It counts towards terminationGracePeriodSeconds.
+          # node has taken it out of the Service, so it has to go on answering.
+          # The signal has the app end each connection with its answer. Proxies
+          # keep connections open, and a request sent on one just as the app
+          # closes it is lost (src/server/stopping.ts). The 10 s count towards
+          # terminationGracePeriodSeconds.
           lifecycle:
             preStop:
-              sleep:
-                seconds: 10
+              exec:
+                command: ["sh", "-c", "kill -USR2 1; sleep 10"]
           startupProbe:
             httpGet:
               path: /healthz

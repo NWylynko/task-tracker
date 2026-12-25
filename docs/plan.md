@@ -118,6 +118,10 @@ itemKey, kind})` inside its transaction, so the event fires only on commit.
   `/mcp` holds no streams: the server says its lists don't change.
   Connections that never carried a request are closed, and every answer from
   then on ends its connection, because a proxy would keep both open.
+  Before that, the `preStop` hook in `deploy/k8s` sends SIGUSR2 and waits 10 s:
+  answers already end their connections, so a proxy has moved to another
+  replica by the time SIGTERM closes what is left. A request sent on a
+  connection as it closes is lost, and proxies don't send a `POST` again.
 - **Search.** Postgres full-text search: a weighted `tsvector` (key and title
   weighted A, description B, comments and questions C), GIN indexes and
   `websearch_to_tsquery` (quotes, `-exclude`, `OR`), plus `pg_trgm` for

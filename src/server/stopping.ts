@@ -30,11 +30,17 @@ export function stoppingSignal(): AbortSignal {
  *   and Node doesn't count those as idle.
  * - One that was busy at the stop and is then used for more requests.
  *
+ * Node also closes idle connections at the stop. A proxy that is just sending a
+ * request on one loses it, and doesn't send a POST again (TT-80). So the preStop
+ * hook in deploy/k8s sends SIGUSR2 before the wait: from then on every
+ * answer ends its connection, and none is in use when SIGTERM comes.
+ *
  * Next.js owns the server, so Node's own diagnostics channels say what is open.
  */
 export function listenForStop() {
   const unusedConnections = new Set<Socket>();
   const openResponses = new Set<ServerResponse>();
+  let connectionsEnding = false;
 
   subscribe("net.server.socket", (message) => {
     const { socket } = message as { socket: Socket };
@@ -49,7 +55,20 @@ export function listenForStop() {
     unusedConnections.delete(socket);
     openResponses.add(response);
     response.once("close", () => openResponses.delete(response));
-    if (stoppingSignal().aborted) closeAfter(response);
+    if (connectionsEnding) closeAfter(response);
+  });
+
+  function endConnections() {
+    connectionsEnding = true;
+    for (const response of openResponses) closeAfter(response);
+  }
+
+  process.once("SIGUSR2", () => {
+    logger.info(
+      { openRequests: openResponses.size },
+      "about to stop: ending each connection with its answer",
+    );
+    endConnections();
   });
 
   process.once("SIGTERM", () => {
@@ -60,7 +79,7 @@ export function listenForStop() {
       "stopping: closing unused connections, ending live streams and waiting sign-ins",
     );
     for (const socket of unused) socket.destroy();
-    for (const response of openResponses) closeAfter(response);
+    endConnections();
     stopping().abort();
   });
 }
