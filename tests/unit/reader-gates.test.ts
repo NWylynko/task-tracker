@@ -22,6 +22,9 @@ vi.mock(import("@/server/auth/access"), async (original) => ({
   ...(await original()),
   identifyViewer: () => Promise.resolve(signedIn.viewer as Viewer),
 }));
+vi.mock("@/server/realtime/change-marker", () => ({
+  changeMarker: () => Promise.resolve("1:1:"),
+}));
 vi.mock("@/server/logger", () => ({ logger: { warn: () => undefined } }));
 
 const reader: Viewer = { kind: "reader", name: "review-agent" };

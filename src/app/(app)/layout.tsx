@@ -11,7 +11,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getViewer } from "@/server/auth/session";
+import { getViewer, pageMarker } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { attachmentSettings } from "@/server/domain/attachments";
 import { listProjects } from "@/server/domain/queries";
@@ -33,6 +33,11 @@ async function Palette() {
   );
 }
 
+async function Live() {
+  await getViewer();
+  return <LiveUpdates marker={await pageMarker()} />;
+}
+
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
@@ -50,7 +55,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <Palette />
           </Suspense>
           <div className="ml-auto">
-            <LiveUpdates />
+            <Suspense fallback={<Skeleton className="size-8" />}>
+              <Live />
+            </Suspense>
             <Suspense>
               <ItemArrowKeys />
             </Suspense>

@@ -25,6 +25,13 @@ A reader (the review agent's Cloudflare service token) sees every page and must 
 - **A new route under `/api`** is closed to a reader until it is listed in `src/server/auth/reader.ts`.
 - **A new read-only action** also goes in `OPEN_TO_A_READER` in `tests/e2e/review-agent.spec.ts`, which calls every action in the build as a reader.
 
+## Live updates
+
+A page and its event stream each carry a change marker (`src/server/realtime/change-marker.ts`): how far the database was. If they differ when the stream opens, the page may have missed a change and refreshes once.
+
+- **Await `getViewer()` before a page reads anything.** It takes the page's marker, which has to come before every read.
+- **Write through `mutation()` and emit an event.** The marker only covers the moment before the stream opens. After that the page hears of events alone.
+
 ## Stopping
 
 On SIGTERM Next.js waits for every open request, and the pod is killed after 30 s. A route that holds a request open until something happens (a stream, a long poll) must end on `stoppingSignal()` from `src/server/stopping.ts` and send `connection: close`. A request that is doing work ignores the signal and finishes. `listenForStop()` there closes the connections Node would leave open.

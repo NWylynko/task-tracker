@@ -2,6 +2,7 @@ import { getViewer } from "@/server/auth/session";
 import { AccessDeniedError } from "@/server/auth/cloudflare-access";
 import { logger } from "@/server/logger";
 import { eventBroker } from "@/server/realtime/broker";
+import { changeMarker } from "@/server/realtime/change-marker";
 import { stoppingSignal } from "@/server/stopping";
 
 /** Keeps the stream alive through proxies (Cloudflare drops idle ones at 100s). */
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
   const encoder = new TextEncoder();
   let stop: (() => void) | undefined;
   const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
+    async start(controller) {
       const send = (text: string) => {
         try {
           controller.enqueue(encoder.encode(text));
@@ -65,12 +66,26 @@ export async function GET(request: Request) {
         stop = undefined;
       };
       ended.addEventListener("abort", end);
-      // Reconnect after 3s if the stream drops; say hello so the client
-      // knows the subscription is live.
-      send("retry: 3000\nevent: ready\ndata: {}\n\n");
-      logger.debug({ listeners: broker.size }, "event stream opened");
       // An abort before the listener was added doesn't call it.
-      if (ended.aborted) end();
+      if (ended.aborted) {
+        end();
+        return;
+      }
+      // Asked only now that changes are being sent, so none falls in between.
+      let marker: string;
+      try {
+        marker = await changeMarker();
+      } catch (error) {
+        logger.error({ err: error }, "could not read the change marker");
+        stop();
+        throw error;
+      }
+      // Reconnect after 3s if the stream drops; say hello so the client
+      // knows the subscription is live, and whether its page missed anything.
+      send(
+        `retry: 3000\nevent: ready\ndata: ${JSON.stringify({ marker })}\n\n`,
+      );
+      logger.debug({ listeners: broker.size }, "event stream opened");
     },
     cancel() {
       stop?.();
