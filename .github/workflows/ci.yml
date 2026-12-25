@@ -41,7 +41,7 @@ jobs:
     # The image agents work in (dev-image/), by digest, so a commit passes or
     # fails the same way for both. It has every tool: install none here.
     container:
-      image: ghcr.io/nwylynko/task-tracker-dev:sha-b0880f317721@sha256:c0bf37a05bfb3aed62db9c483fb8f42d94e0600c4922beba758eee2ffbb5335c
+      image: ghcr.io/nwylynko/task-tracker-dev:sha-cc4691a1540c@sha256:dbbc78f32a2cf7cff58f47a425290cc74024615431d0f6ad33ab4af61aec8ab8
       options: --init
     defaults:
       run:
@@ -100,7 +100,7 @@ jobs:
     # The image agents work in (dev-image/), by digest, so a commit passes or
     # fails the same way for both. It has every tool: install none here.
     container:
-      image: ghcr.io/nwylynko/task-tracker-dev:sha-b0880f317721@sha256:c0bf37a05bfb3aed62db9c483fb8f42d94e0600c4922beba758eee2ffbb5335c
+      image: ghcr.io/nwylynko/task-tracker-dev:sha-cc4691a1540c@sha256:dbbc78f32a2cf7cff58f47a425290cc74024615431d0f6ad33ab4af61aec8ab8
       options: --init
     defaults:
       run:
