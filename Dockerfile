@@ -35,6 +35,10 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
     MIGRATIONS_DIR=/app/drizzle
+# In ms, and longer than the proxy in front keeps an idle connection (cloudflared:
+# 90 s), so that the proxy closes it. If the server does, just as a request is
+# sent on it, that request is lost (TT-83).
+ENV KEEP_ALIVE_TIMEOUT=100000
 # Application files stay root-owned and read-only to the runtime user.
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static

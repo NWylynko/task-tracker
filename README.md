@@ -205,7 +205,9 @@ Point a Cloudflare Tunnel public hostname at
 `http://task-tracker.tracker.svc.cluster.local`. If you use an Ingress
 instead, start from
 [ingress.example.yaml](deploy/k8s/ingress.example.yaml); live updates and MCP
-stream their responses, so turn proxy buffering off.
+stream their responses, so turn proxy buffering off. A proxy that keeps idle
+connections for longer than 100 s needs a higher `KEEP_ALIVE_TIMEOUT` (in ms):
+if the app closes one just as the proxy sends a request on it, that is lost.
 
 **Other hosts:** run the image with the same variables, and run
 `node migrate.mjs` in it once before each new version starts:
