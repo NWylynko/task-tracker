@@ -5,7 +5,7 @@
 #   dev-image/smoke-test task-tracker-dev
 #
 # Nothing goes under ~, /workspace or /var/lib/adm-*: a workspace's volumes hide what the image has there.
-FROM ghcr.io/nwylynko/agentic-dev-machines/adm-code:sha-7dbb88c79e07@sha256:2161a051c85cc1ba8cc3e13cc9877a465dcbeb6e383253e5634759cd86dd4b76
+FROM ghcr.io/nwylynko/agentic-dev-machines/adm-code:sha-93d2e7aa41bd@sha256:b3d34d0b36e6eb304cb7d52d3c66b677c244b5c156c67bc66b1461768dafe5e7
 
 # tests/unit/versions.test.ts compares these three with the repository's other files.
 # Node is ADM's own. This only checks that it is the production image's version.
