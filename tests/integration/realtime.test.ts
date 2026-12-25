@@ -3,6 +3,7 @@ import { GET } from "@/app/api/events/route";
 import type { TrackerEvent } from "@/server/domain/events";
 import { createProject } from "@/server/domain/projects";
 import { eventBroker } from "@/server/realtime/broker";
+import { changeMarker } from "@/server/realtime/change-marker";
 import { setupTestDatabase } from "../support/db";
 
 // The route reads the Access token from the request headers.
@@ -98,5 +99,45 @@ describe("GET /api/events", () => {
     await vi.waitFor(() => {
       expect(eventBroker().size).toBe(0);
     });
+  });
+});
+
+describe("the change marker", () => {
+  /** What a page compares its own marker with once its stream is open. */
+  async function markerOfNewStream() {
+    const controller = new AbortController();
+    const { body } = await GET(
+      new Request("http://tracker.test/api/events", {
+        signal: controller.signal,
+      }),
+    );
+    if (!body) throw new Error("no body");
+    const text = await read(body.getReader(), (chunk) =>
+      /event: ready\ndata: .*\n\n/.test(chunk),
+    );
+    controller.abort();
+    const data = /event: ready\ndata: (.*)\n/.exec(text)?.[1] ?? "";
+    return (JSON.parse(data) as { marker: string }).marker;
+  }
+
+  it("is the same on the page and its stream when nothing was saved in between", async () => {
+    // Other test files write to the same Postgres, so it can take a few tries.
+    await vi.waitFor(
+      async () => {
+        const page = await changeMarker();
+        expect(await markerOfNewStream()).toBe(page);
+      },
+      { timeout: 4000 },
+    );
+  });
+
+  it("differs when a change that was still being saved is committed", async () => {
+    let page = "";
+    await database.sql.begin(async (tx) => {
+      await tx`insert into labels (id, name) values (gen_random_uuid(), 'slow')`;
+      // The page is read now: it can't show the label yet.
+      page = await changeMarker();
+    });
+    expect(await markerOfNewStream()).not.toBe(page);
   });
 });
