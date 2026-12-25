@@ -9,6 +9,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  pgView,
   primaryKey,
   text,
   timestamp,
@@ -425,6 +426,37 @@ export const workRecords = pgTable(
       sql`${t.stackedOnId} IS DISTINCT FROM ${t.id}`,
     ),
   ],
+);
+
+/**
+ * TT-75: the further tickets of a branch that finishes several, next to the
+ * first one in `work_records.item_id`. To read a branch's tickets or a
+ * ticket's branches, use `workRecordItems`, which has them all.
+ */
+export const workRecordMoreItems = pgTable(
+  "work_record_more_items",
+  {
+    workRecordId: uuid()
+      .notNull()
+      .references(() => workRecords.id, { onDelete: "cascade" }),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workRecordId, t.itemId] }),
+    index().on(t.itemId),
+  ],
+);
+
+/** Every (branch, ticket) pair; `addedAt` puts a branch's first ticket first. */
+export const workRecordItems = pgView("work_record_items", {
+  workRecordId: uuid("work_record_id").notNull(),
+  itemId: uuid("item_id").notNull(),
+  addedAt: timestamp("added_at", { withTimezone: true }).notNull(),
+}).as(
+  sql`select "id" as "work_record_id", "item_id", "created_at" as "added_at" from "work_records" union all select "work_record_id", "item_id", "created_at" as "added_at" from "work_record_more_items"`,
 );
 
 /* --------------------------------------------------------------- comments */

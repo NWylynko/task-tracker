@@ -779,15 +779,6 @@ describe("work records and stacks", () => {
 
     await expectRefusal(
       recordWork(agent("w"), {
-        key: second,
-        repo: "acme/web",
-        branch: "feat-a",
-      }),
-      "conflict",
-      new RegExp(`already recorded on ${first}`),
-    );
-    await expectRefusal(
-      recordWork(agent("w"), {
         key: first,
         repo: "acme/web",
         branch: "feat-a",
@@ -811,19 +802,23 @@ describe("work records and stacks", () => {
       ref: "feat-b",
     });
     expect(
-      stack.nodes.map((node) => [node.ref, node.depth, node.item.key]),
+      stack.nodes.map((node) => [
+        node.ref,
+        node.depth,
+        node.items.map((entry) => entry.key),
+      ]),
     ).toEqual([
-      ["acme/web#11", 0, first],
-      ["acme/web#12", 1, second],
+      ["acme/web#11", 0, [first]],
+      ["acme/web#12", 1, [second]],
     ]);
 
     const secondDetail = await detail(second);
     expect(secondDetail.workRecords[0]?.stackedOn).toMatchObject({
       ref: "acme/web#11",
-      itemKey: first,
+      itemKeys: [first],
     });
     expect((await detail(first)).workRecords[0]?.stackedBy).toEqual([
-      expect.objectContaining({ ref: "acme/web#12", itemKey: second }),
+      expect.objectContaining({ ref: "acme/web#12", itemKeys: [second] }),
     ]);
 
     await recordWork(agent("w"), {

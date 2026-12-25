@@ -10,7 +10,7 @@ import path from "node:path";
  */
 
 export const SKILL_NAME = "task-tracker";
-export const SKILL_VERSION = "1.15.0";
+export const SKILL_VERSION = "1.16.0";
 
 let cached: string | undefined;
 
@@ -55,7 +55,7 @@ export const INSTRUCTION_RULES: readonly { rule: string; guide: string }[] = [
     guide: "**Resume with `my_work`**",
   },
   {
-    rule: "Record each branch as soon as it exists and each PR as soon as it opens (record_work); keep its state and stackedOn current.",
+    rule: "Record each branch as soon as it exists and each PR as soon as it opens (record_work); keep its state and stackedOn current. If one branch finishes several tickets, record it on each of them.",
     guide: "record the **branch as soon as it exists**",
   },
   {

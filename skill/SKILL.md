@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.15.0
+version: 1.16.0
 ---
 
 # Working in the task tracker
@@ -248,6 +248,21 @@ Records are keyed by `(repo, branch)`, so calling `record_work` again
 updates the same record. The repo matches in any case, as on GitHub; the
 branch must match exactly.
 
+**One branch can finish several tickets.** Call `record_work` with the same
+`repo` and `branch` once for each of them. It stays one branch with one PR, one
+state and one place in its stack:
+
+- **A change through any of its tickets shows on all of them.** After the merge,
+  record `merged` once. Moving the tickets stays one call each.
+- **Adding it** needs only `repo` and `branch`: the PR comes with it. The ticket
+  you add it to must be yours or unclaimed.
+- **Changing the PR or `stackedOn`** needs every ticket of the branch to be yours
+  or unclaimed. Any agent may set the state.
+- **On the wrong ticket by mistake?** `remove_work` takes it off that ticket. A
+  branch's only ticket can't lose it, so record it on the right one first.
+- `get_item` lists the other tickets under `alsoOn`, and `get_stack` shows the
+  branch once with all its tickets.
+
 ## 7. Stacked PRs
 
 Stacks can cross tickets: `APP-43`'s branch may be stacked on `APP-42`'s PR.
@@ -256,7 +271,7 @@ and what's stacked on it.
 
 When a base PR merges:
 
-1. Record it as `merged` on its own ticket.
+1. Record it as `merged` on its ticket (on any one of them, if it has several).
 2. Call `get_stack` to find everything stacked on it.
 3. Rebase each dependent branch onto the new base, then update its record's
    `stackedOn` (to the next base, or `null` for the default branch).
@@ -387,6 +402,10 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.16.0**: one branch or PR can be on every ticket it finishes, and
+  `remove_work` takes it off a wrong one (section 6). A `get_stack` node now has
+  `items` instead of `item`, and `stackedOn` and `stackedBy` in `get_item` have
+  `itemKeys` instead of `itemKey`.
 - **1.15.0**: `search_items` takes `updatedSince`, to list only the tickets
   that changed since you last looked (section 4).
 - **1.14.0**: `claim_item` takes a `sessionUrl`, your Claude session's

@@ -28,6 +28,7 @@ import {
   type RelationView,
   type TimelineEntry,
   type WorkChip,
+  type StackLink,
   type WorkRecordView,
 } from "@/server/domain/queries";
 import { finishNote } from "@/server/domain/umbrella";
@@ -165,12 +166,15 @@ export const inboxItemOut = itemOut.extend({
 
 const stackLinkOut = z.object({
   ref: z.string(),
-  itemKey: z.string(),
+  itemKeys: z.array(z.string()).describe("Every ticket that branch is on"),
   state: z.enum(WORK_STATES),
 });
 
 const workRecordOut = workChipOut.extend({
   prTitle: z.string().nullable(),
+  alsoOn: z
+    .array(z.string())
+    .describe("The other tickets this branch is recorded on"),
   stackedOn: stackLinkOut.nullable(),
   stackedBy: z.array(stackLinkOut),
   latestProgress: commentOut.nullable(),
@@ -284,7 +288,7 @@ export const stackOut = z.object({
       state: z.enum(WORK_STATES),
       stackedOn: z.string().nullable(),
       depth: z.number(),
-      item: itemRefOut,
+      items: z.array(itemRefOut).describe("Every ticket the branch is on"),
     }),
   ),
 });
@@ -425,16 +429,15 @@ export function inboxMarkdown(groups: InboxProject[]): string {
     .join("\n\n");
 }
 
-type StackLink = WorkRecordView["stackedBy"][number];
-
 function toStackLinkOut(link: StackLink) {
-  return { ref: link.ref, itemKey: link.itemKey, state: link.state };
+  return { ref: link.ref, itemKeys: link.itemKeys, state: link.state };
 }
 
 function toWorkRecordOut(record: WorkRecordView) {
   return {
     ...toWorkChipOut(record),
     prTitle: record.prTitle,
+    alsoOn: record.alsoOn,
     stackedOn: record.stackedOn && toStackLinkOut(record.stackedOn),
     stackedBy: record.stackedBy.map(toStackLinkOut),
     latestProgress:
@@ -585,7 +588,7 @@ export function toStackOut(stack: { focus: string; nodes: StackNode[] }) {
       state: node.state,
       stackedOn: node.stackedOn,
       depth: node.depth,
-      item: toItemRefOut(node.item),
+      items: node.items.map(toItemRefOut),
     })),
   };
 }
@@ -786,14 +789,18 @@ export function itemMarkdown(
     out.push("", "## Work");
     for (const w of item.workRecords) {
       const pr = w.prNumber ? ` PR #${String(w.prNumber)}` : "";
+      const shared =
+        w.alsoOn.length > 0 ? `, also on ${w.alsoOn.join(", ")}` : "";
       const base = w.stackedOn
-        ? ` ← stacked on ${w.stackedOn.ref} ${w.stackedOn.state} (${w.stackedOn.itemKey})`
+        ? ` ← stacked on ${w.stackedOn.ref} ${w.stackedOn.state} (${w.stackedOn.itemKeys.join(", ")})`
         : "";
       const above =
         w.stackedBy.length > 0
-          ? `; stacked on it: ${w.stackedBy.map((s) => `${s.ref} (${s.itemKey})`).join(", ")}`
+          ? `; stacked on it: ${w.stackedBy.map((s) => `${s.ref} (${s.itemKeys.join(", ")})`).join(", ")}`
           : "";
-      out.push(`- ${w.repo} \`${w.branch}\`${pr} ${w.state}${base}${above}`);
+      out.push(
+        `- ${w.repo} \`${w.branch}\`${pr} ${w.state}${shared}${base}${above}`,
+      );
     }
   }
 
