@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { uploadLoop } from "@/lib/upload-loop";
 import {
   INSTRUCTION_RULES,
   SKILL_NAME,
@@ -8,6 +9,7 @@ import {
   guideVersion,
   readGuide,
 } from "@/server/mcp/guide";
+import { TOOL_NAMES } from "@/server/mcp/tools";
 
 const guide = readFileSync(
   path.resolve(import.meta.dirname, "../../skill/SKILL.md"),
@@ -34,8 +36,7 @@ describe("SKILL.md", () => {
     }
   });
 
-  it("names only tools the server has", async () => {
-    const { TOOL_NAMES } = await import("@/server/mcp/tools");
+  it("names only tools the server has", () => {
     const mentioned = new Set(
       [...guide.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1] ?? ""),
     );
@@ -54,8 +55,7 @@ describe("SKILL.md", () => {
     }
   });
 
-  it("shows the same chunk loop create_upload returns", async () => {
-    const { uploadLoop } = await import("@/lib/upload-loop");
+  it("shows the same chunk loop create_upload returns", () => {
     const loop = uploadLoop({
       file: "demo.mp4",
       url: "https://tracker.example.com/mcp",
