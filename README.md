@@ -181,8 +181,9 @@ unchanged).
 
 [deploy/k8s](deploy/k8s) is a kustomize base: a Deployment (one replica, a
 migration init container, probes, a read-only root filesystem, non-root) and
-a Service. It needs Kubernetes 1.30 or newer, for the `preStop` `sleep` that
-keeps requests from failing while a pod stops. Use it from your own overlay:
+a Service. Its `preStop` hook keeps requests from failing while a pod stops. It
+sends the app a signal that older versions don't know and stop at, so take the
+manifests and the image from the same commit. Use it from your own overlay:
 
 ```yaml
 # kustomization.yaml

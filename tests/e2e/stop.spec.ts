@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { Agent, get, request, type IncomingMessage } from "node:http";
 import { connect } from "node:net";
 import { text } from "node:stream/consumers";
@@ -155,6 +156,39 @@ test("a server told to stop closes connections that a proxy keeps open", async (
   } finally {
     unused.destroy();
     proxy.destroy();
+    server.kill("SIGKILL");
+  }
+});
+
+test("a server about to stop has proxies move to another one before it closes", async () => {
+  // The signal Kubernetes gives, from the manifest: without it a request sent
+  // on a kept connection just as SIGTERM closes it is lost.
+  const manifest = await readFile("deploy/k8s/deployment.yaml", "utf8");
+  expect(manifest).toContain('["sh", "-c", "kill -USR2 1; sleep 10"]');
+
+  const server = await startServer();
+  const proxy = new Agent({ keepAlive: true, maxSockets: 1 });
+  const busyProxy = new Agent({ keepAlive: true, maxSockets: 1 });
+  try {
+    expect(await askAgain(proxy)).toBe("keep-alive");
+    const finishSending = await halfSentRequest(busyProxy);
+
+    server.kill("SIGUSR2");
+
+    await expect.poll(() => askAgain(proxy)).toBe("close");
+    const finished = await finishSending();
+    expect(finished.status, finished.body).toBe(200);
+    expect(finished.connection).toBe("close");
+    // It still takes requests: some arrive until it is out of the Service.
+    expect((await fetch(`${STOPPING_URL}/readyz`)).status).toBe(200);
+    expect(server.exitCode).toBeNull();
+
+    const exited = once(server, "exit");
+    server.kill("SIGTERM");
+    expect(await exited).toEqual([143, null]);
+  } finally {
+    proxy.destroy();
+    busyProxy.destroy();
     server.kill("SIGKILL");
   }
 });

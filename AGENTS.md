@@ -37,6 +37,8 @@ A page and its event stream each carry a change marker (`src/server/realtime/cha
 
 On SIGTERM Next.js waits for every open request, and the pod is killed after 30 s. A route that holds a request open until something happens (a stream, a long poll) must end on `stoppingSignal()` from `src/server/stopping.ts` and send `connection: close`. A request that is doing work ignores the signal and finishes. `listenForStop()` there closes the connections Node would leave open.
 
+Before SIGTERM, the `preStop` hook in `deploy/k8s` sends SIGUSR2 and waits 10 s. The app goes on answering, but ends each connection with its answer, so a proxy isn't using one when SIGTERM closes it. Without the signal a deploy can lose an agent's call (TT-80).
+
 ## CI rules
 
 Agents write the pull requests and they merge on green checks, so CI treats every PR as untrusted. `tests/unit/workflows.test.ts` checks the first three rules.
