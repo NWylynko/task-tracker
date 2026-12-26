@@ -36,15 +36,26 @@ export async function callAction(
   name: string,
   ...args: unknown[]
 ): Promise<string> {
+  return callActionAt(request, `${BASE_URL}/settings`, token, name, ...args);
+}
+
+/** The same, at any address. Without a token it has no Access sign-in. */
+export async function callActionAt(
+  request: APIRequestContext,
+  url: string,
+  token: string | null,
+  name: string,
+  ...args: unknown[]
+): Promise<string> {
   const id = serverActions().get(name);
   if (!id) throw new Error(`no Server Action named ${name} in the build`);
-  const response = await request.post("/settings", {
+  const response = await request.post(url, {
     headers: {
-      "cf-access-jwt-assertion": token,
+      ...(token === null ? {} : { "cf-access-jwt-assertion": token }),
       "next-action": id,
       accept: "text/x-component",
       "content-type": "text/plain;charset=UTF-8",
-      origin: BASE_URL,
+      origin: new URL(url).origin,
     },
     data: JSON.stringify(args),
   });

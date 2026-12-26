@@ -17,6 +17,7 @@ import { OwnerBadge, RelativeTime, StatusIcon } from "@/components/item-meta";
 import { Markdown } from "@/components/markdown";
 import { AttachmentList } from "@/components/attachments/attachment-list";
 import { AttachmentProvider } from "@/components/attachments/use-attachment-uploads";
+import { AgentStart } from "@/components/item/agent-start";
 import { ClaimCard } from "@/components/item/claim-card";
 import { CommentBox } from "@/components/item/comment-box";
 import { DescriptionEditor } from "@/components/item/description-editor";
@@ -42,6 +43,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { agentStartView } from "@/server/agent-starts/view";
 import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import {
@@ -113,10 +115,11 @@ async function Item({
     if (error instanceof DomainError && error.code === "not_found") notFound();
     throw error;
   }
-  const [allLabels, attachments, neighbours] = await Promise.all([
+  const [allLabels, attachments, neighbours, agentStart] = await Promise.all([
     listLabels(tx),
     listAttachments(tx, item.key),
     itemNeighbours(tx, item.key),
+    agentStartView(tx, item),
   ]);
   const uploadSettings = attachmentSettings();
   const open = item.questions.filter((question) => question.state === "open");
@@ -286,6 +289,13 @@ async function Item({
               claim={item.claim}
               owner={item.owner}
             />
+            {agentStart ? (
+              <AgentStart
+                itemKey={item.key}
+                start={agentStart}
+                mayCheck={viewer.kind === "owner"}
+              />
+            ) : null}
           </Section>
           <Section title="Branches and PRs">
             <WorkRecords itemKey={item.key} records={item.workRecords} />

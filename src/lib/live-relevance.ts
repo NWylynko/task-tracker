@@ -9,6 +9,7 @@ const INBOX_CHANGES = ["questions", "moved", "held", "hold_lifted", "updated"];
 /** Whether a change could alter what the page at `pathname` shows. */
 export function affectsPage(event: TrackerEvent, pathname: string): boolean {
   if (event.type === "labels") return true;
+  if (event.type === "startable_projects") return ITEM.test(pathname);
   // Every page of the app has the sidebar with the Inbox count (TT-9).
   if (
     event.type === "item" &&

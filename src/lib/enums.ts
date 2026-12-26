@@ -25,6 +25,17 @@ export const RELATION_KINDS = ["blocks", "related", "duplicate"] as const;
 export const WORK_STATES = ["open", "merged", "closed"] as const;
 export const COMMENT_KINDS = ["discussion", "progress"] as const;
 export const ACTOR_KINDS = ["owner", "agent"] as const;
+/** How far a click on Start got (src/server/agent-starts). */
+export const AGENT_START_STATES = [
+  /** Saved, and being sent to the starter. */
+  "sending",
+  /** The starter didn't answer, so there may or may not be an agent. */
+  "unanswered",
+  "starting",
+  "queued",
+  "running",
+  "failed",
+] as const;
 export const LABEL_COLORS = [
   "gray",
   "red",
@@ -50,4 +61,5 @@ export type RelationKind = (typeof RELATION_KINDS)[number];
 export type WorkState = (typeof WORK_STATES)[number];
 export type CommentKind = (typeof COMMENT_KINDS)[number];
 export type ActorKind = (typeof ACTOR_KINDS)[number];
+export type AgentStartState = (typeof AGENT_START_STATES)[number];
 export type LabelColor = (typeof LABEL_COLORS)[number];

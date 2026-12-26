@@ -17,6 +17,11 @@ export const STOPPING_PORT = Number(process.env.E2E_STOPPING_PORT ?? 3102);
 export const STOPPING_URL = `http://127.0.0.1:${String(STOPPING_PORT)}`;
 /** The server that overview.spec.ts starts, with a public https address. */
 export const INTERNAL_PORT = Number(process.env.E2E_INTERNAL_PORT ?? 3103);
+/** The server that start-agent.spec.ts starts, with a starter. */
+export const STARTER_APP_PORT = Number(
+  process.env.E2E_STARTER_APP_PORT ?? 3104,
+);
+export const STARTER_APP_URL = `http://127.0.0.1:${String(STARTER_APP_PORT)}`;
 export const OWNER_EMAIL = "owner@example.com";
 export const DATABASE_URL =
   process.env.E2E_DATABASE_URL ??

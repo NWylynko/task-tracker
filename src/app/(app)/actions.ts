@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import type { ActionResult } from "@/lib/action-result";
+import { startAgent } from "@/server/agent-starts/starts";
 import { decideApproval, lookupApproval } from "@/server/auth/agents/approvals";
 import { revokeConnection } from "@/server/auth/agents/connections";
 import { getOwner, getViewer } from "@/server/auth/session";
@@ -121,6 +122,11 @@ export async function liftHoldAction(input: unknown) {
 
 export async function claimItemAction(input: unknown) {
   return run((owner) => claimItem(owner, input));
+}
+
+/** Its answer can hold a sign-in code for the owner: never log it. */
+export async function startAgentAction(input: unknown) {
+  return run((owner) => startAgent(owner, input));
 }
 
 export async function releaseItemAction(input: unknown) {

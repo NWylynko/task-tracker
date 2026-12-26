@@ -21,8 +21,8 @@ function json(status: number, body: unknown) {
 }
 
 /**
- * True when the request comes from a page on this origin. Uploads are only
- * ever sent by the app's own pages; a cross-site page can't send these
+ * True when the request comes from a page on this origin. These routes are only
+ * ever called by the app's own pages; a cross-site page can't send these
  * requests anyway (PUT and JSON need a CORS preflight, which is never
  * granted), so this is a second lock, like Server Actions' origin check.
  */
@@ -42,7 +42,7 @@ function sameOrigin(request: Request): boolean {
 }
 
 /**
- * Runs an upload route for the owner: checks the origin and the Cloudflare
+ * Runs a route under /api that writes, for the owner: checks the origin and the Cloudflare
  * Access token (again: the proxy checked it first), and turns refusals into
  * JSON `{ error, code }` with a matching status.
  */
@@ -68,7 +68,7 @@ export async function ownerRoute(
         code: "forbidden",
       });
     }
-    // A reader: only the owner uploads.
+    // A reader.
     if (error instanceof DomainError) {
       return json(403, { error: error.describe(), code: error.code });
     }
@@ -83,7 +83,7 @@ export async function ownerRoute(
         code: error.code,
       });
     }
-    logger.error({ err: error }, "upload failed");
+    logger.error({ err: error }, "owner route failed");
     return json(500, {
       error: "Something went wrong. Try again.",
       code: "internal",

@@ -34,6 +34,17 @@ A page and its event stream each carry a change marker (`src/server/realtime/cha
 - **Write through `mutation()` and emit an event.** The marker only covers the moment before the stream opens. After that the page hears of events alone.
 - **`affectsPage()` also decides about pages that aren't open.** Next.js keeps the pages you leave and shows them again on Back and Forward. `src/lib/kept-pages.ts` refreshes one only if a change since then affects it, so a page that shows something new must be told there.
 
+## Starting agents
+
+Start on a ticket asks another service, the starter, for an agent (`src/server/agent-starts/`; README's "7. Starting agents" has its interface).
+
+- **One unfinished start per ticket,** enforced by a unique index. It keeps its start ID after a failure or a lost answer, because the starter makes one agent per ID. Only a claim finishes it, or a second failure of the same ID.
+- **Time never ends a start.** `queued` can last for hours. Only the starter's answers and claims change one.
+- **A page never waits for the starter.** It shows what is saved. An open ticket has `/api/agent-starts` ask for news.
+- **A 503 to a start can hold a sign-in code.** Only `notice`, the answer to that click, may have its text: never save it, log it or put it in an event. Don't log any of the starter's answers, nor a JSON error's message, which quotes them.
+- **`canBePickedUp()`** decides for find_work and for the button.
+- **Test with the stub** in `tests/support/starter-stub.ts`, never with a real starter.
+
 ## Stopping
 
 On SIGTERM Next.js waits for every open request, and the pod is killed after 30 s. A route that holds a request open until something happens (a stream, a long poll) must end on `stoppingSignal()` from `src/server/stopping.ts` and send `connection: close`. A request that is doing work ignores the signal and finishes. `listenForStop()` there closes the connections Node would leave open.

@@ -25,6 +25,7 @@ import type { Actor } from "@/server/domain/actor";
 
 import {
   ACTOR_KINDS,
+  AGENT_START_STATES,
   COMMENT_KINDS,
   HOLD_KINDS,
   ITEM_PRIORITIES,
@@ -48,6 +49,7 @@ export const relationKind = pgEnum("relation_kind", RELATION_KINDS);
 export const workState = pgEnum("work_state", WORK_STATES);
 export const commentKind = pgEnum("comment_kind", COMMENT_KINDS);
 export const actorKind = pgEnum("actor_kind", ACTOR_KINDS);
+export const agentStartState = pgEnum("agent_start_state", AGENT_START_STATES);
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -592,6 +594,39 @@ export const attachmentUploads = pgTable(
     uniqueIndex().on(t.tokenHash),
     index().on(t.expiresAt),
     check("attachment_uploads_size_positive", sql`${t.size} > 0`),
+  ],
+);
+
+/* ----------------------------------------------------------- agent starts */
+
+/**
+ * A click on Start, saved before the starter hears of it (TT-86). It stays the
+ * ticket's one unfinished start, also after a failure, until an agent claims
+ * the ticket: so a retry, from either pod, sends the same ID.
+ */
+export const agentStarts = pgTable(
+  "agent_starts",
+  {
+    /** The start ID the starter gets. */
+    id: uuid().primaryKey(),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    state: agentStartState().notNull(),
+    /** The agent's name, once the starter gave it; then it's in the history. */
+    agent: text(),
+    /** Why it failed. Never the text of a 503, which can hold a sign-in code. */
+    error: text(),
+    /** How often the starter took it and it failed after that. */
+    failures: integer().notNull().default(0),
+    sentAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("agent_starts_unfinished_idx")
+      .on(t.itemId)
+      .where(sql`${t.finishedAt} IS NULL`),
   ],
 );
 

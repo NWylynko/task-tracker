@@ -1,4 +1,4 @@
-import { ownerRoute } from "@/server/storage/upload-route";
+import { ownerRoute } from "@/server/auth/owner-route";
 import { cancelUpload, putChunk } from "@/server/storage/upload-sessions";
 
 /**

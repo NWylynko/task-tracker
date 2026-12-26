@@ -481,6 +481,29 @@ this one route and nothing else, and no other login opens the route. It answers
 for any host name and over plain HTTP. Without the setting it answers 404. Keep `/api/overview` out of the Cloudflare Access bypass, so
 that from the internet it stays behind Access.
 
+### 7. Starting agents (optional)
+
+A ticket that an agent could pick up now can have a **Start** button: one click
+starts a coding agent on it. The tracker doesn't run agents. It asks a service of
+yours, the starter, whose address you set in `AGENT_STARTER_URL`. Without the
+setting there is no button.
+
+The tracker sends only the ticket's key and a start ID. The starter decides the
+rest (which repository, which prompt), and the agent it starts claims the ticket
+over MCP like any other. It has to answer three requests with JSON:
+
+| Request                                                   | Answer                                                                                                             |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `GET /projects`                                           | `200 { "projects": ["APP"] }`: the projects whose tickets get the button                                           |
+| `POST /start` with `{ "ticket": "APP-42", "startId": … }` | `202 { "agent": "app-42" }`, within 20 seconds. The same start ID again must never make a second agent             |
+| `GET /starts/<startId>?ticket=APP-42`                     | `200 { "agent", "state", "error"? }`, where the state is `starting`, `queued` (no room yet), `running` or `failed` |
+
+It refuses with `{ "error": "<a sentence for you>" }` and 400, 403 (project not
+allowed), 409 (the ticket has an agent already) or 503 (not connected to what runs
+the agents). A 503 may contain a sign-in code: the tracker shows it as the answer to
+that click and keeps it nowhere. The starter gets no login from the tracker, so let
+only the tracker reach it.
+
 ## Security
 
 - **You:** Cloudflare Access in front, plus the tracker's own check of the
@@ -494,6 +517,8 @@ that from the internet it stays behind Access.
 - **The overview token**, if you set one, reads `/api/overview` and nothing else.
   It shows the titles and questions of tickets, without descriptions, comments or
   attachments.
+- **Starting an agent**, if you set a starter up, is only for you: the review
+  agent is refused, and there is no MCP tool for it.
 - **Agents:** OAuth 2.1 with PKCE, dynamic client registration limited to
   Claude's callback and loopback redirects, and a code you type to approve
   each connection. Access tokens last an hour and work only for `/mcp`;
