@@ -23,6 +23,10 @@ function jobsOf(source: string): Map<string, string> {
   return jobs;
 }
 
+/** The image ADM starts agents from. Read in the tests, so a missing file fails them. */
+const devImageFile = () =>
+  readFileSync(path.resolve(import.meta.dirname, "../../.dev-image"), "utf8");
+
 const ci = workflows.find(({ name }) => name === "ci.yml")?.source ?? "";
 const ONLY_ON_MAIN =
   "    if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n";
@@ -95,6 +99,35 @@ describe.each(workflows)("$name", ({ name, source }) => {
   });
 });
 
+describe(".dev-image", () => {
+  it("is one line: the published dev image with its full digest", () => {
+    expect(devImageFile()).toMatch(
+      /^ghcr\.io\/nwylynko\/task-tracker-dev:sha-[0-9a-f]{12}@sha256:[0-9a-f]{64}\n$/,
+    );
+  });
+
+  it("names the image of every job that runs in a dev image, and its DEV_IMAGE", () => {
+    const image = devImageFile().trimEnd();
+    for (const { name, source } of workflows) {
+      for (const [job, block] of jobsOf(source)) {
+        const named = [
+          ...block.matchAll(
+            /^ *(image|container|DEV_IMAGE): *["']?([^\s"']*task-tracker-dev[^\s"']*)/gm,
+          ),
+        ];
+        for (const [, , used] of named) {
+          expect(used, `${name} ${job}`).toBe(image);
+        }
+        if (!named.some(([, key]) => key !== "DEV_IMAGE")) continue;
+        // Without it scripts/dejavu runs every test and saves nothing.
+        const [, env = ""] = /^ {4}env:\n((?: {6}.*\n)*)/m.exec(block) ?? [];
+        expect(env, `${name} ${job}`).toContain(`      DEV_IMAGE: ${image}\n`);
+        expect(block.match(/\bDEV_IMAGE\b/g), `${name} ${job}`).toHaveLength(1);
+      }
+    }
+  });
+});
+
 describe("ci.yml", () => {
   it("publishes and promotes only on main, after the secret scan", () => {
     const jobs = jobsOf(ci);
@@ -112,20 +145,17 @@ describe("ci.yml", () => {
     expect(ci).not.toMatch(/:latest|release-/);
   });
 
-  it("tests in the published dev image, one build of it, installing no tools", () => {
+  it("tests in the image that .dev-image names, installing no tools", () => {
     const jobs = jobsOf(ci);
-    const images = ["verify", "e2e"].map((name) => {
+    const image = devImageFile().trimEnd();
+    for (const name of ["verify", "e2e"]) {
       const job = jobs.get(name) ?? "";
       expect(job, name).toContain(`- run: pnpm run ci ${name}\n`);
       expect(job, name).not.toMatch(
         /setup-|corepack|playwright install|apt-get/,
       );
-      return /^ {4}container:\n {6}image: (.+)$/m.exec(job)?.[1];
-    });
-    expect(images[0]).toMatch(
-      /^ghcr\.io\/nwylynko\/task-tracker-dev:sha-[0-9a-f]{12}@sha256:[0-9a-f]{64}$/,
-    );
-    expect(images[1]).toBe(images[0]);
+      expect(job, name).toContain(`    container:\n      image: ${image}\n`);
+    }
   });
 
   it("tests a pull request's own commit, as its agent did", () => {

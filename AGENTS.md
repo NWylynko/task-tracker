@@ -119,7 +119,9 @@ dev-image/smoke-test task-tracker-dev   # every check, as a new workspace would 
 
 `dev-image.yml` does the same on a pull request that changes it. After the merge it publishes the image that passed as `ghcr.io/nwylynko/task-tracker-dev`, tagged `latest` and `sha-<commit>`. The image is public: never build it with a secret.
 
-- **CI uses the published image, by digest,** also on a pull request that changes the image. After `main` has published a new one, put its tag and digest, which `publish-dev-image` prints, in both jobs of `ci.yml` in a pull request of its own.
+- **Agents and CI use the published image, by digest,** also on a pull request that changes the image. `.dev-image`, one line, names it for agents: ADM starts them from the one on `main`.
+- **Moving to a new build means changing `.dev-image` and `ci.yml` together.** After `main` has published a new image, put its tag and digest, which `publish-dev-image` prints, in all five places in a pull request of its own: `.dev-image`, and in `ci.yml` the container's `image:` and `DEV_IMAGE:` of both `verify` and `e2e`. `tests/unit/workflows.test.ts` fails if one differs.
+- **`DEV_IMAGE` says which image is running.** ADM sets it in a workspace, `ci.yml` in its jobs. Where it isn't the digest in `.dev-image`, `scripts/dejavu` says so, runs every test and saves nothing. That includes the workspace that moves the image, because it still runs the old one.
 - **Don't install a tool in `ci.yml`.** Add it to the image first, then use it.
 - **Versions:** `tests/unit/versions.test.ts` compares every version that is written in more than one place: Node, pnpm, Playwright, Postgres and versitygw.
 - **Updating Playwright takes two pull requests:** first add its version to `PLAYWRIGHT_VERSIONS`, then, once `main` has published that image, change the lockfile. Remove the old version later.
