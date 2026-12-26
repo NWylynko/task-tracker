@@ -16,8 +16,8 @@ export const MCP_URL = `${BASE_URL}/mcp`;
 export const CALLBACK = "http://localhost:47011/callback";
 
 /**
- * Each agent registers from an address of its own, as separate agents do.
- * From one address the suite would pass the limit on registrations a minute.
+ * Each agent signs in from an address of its own, as separate agents do. From
+ * one address the suite would pass the limits on registrations and sign-ins.
  */
 const freshIp = () =>
   `10.${[256, 256, 256].map((n) => randomInt(n)).join(".")}`;
@@ -93,6 +93,7 @@ export async function openConnect(page: Page, authorizeUrl: string) {
   await page.route(`${CALLBACK}**`, (route) =>
     route.fulfill({ contentType: "text/html", body: "<p>Signed in.</p>" }),
   );
+  await page.setExtraHTTPHeaders({ "cf-connecting-ip": freshIp() });
   await page.goto(authorizeUrl);
   await expect(page).toHaveURL(/\/connect\?/);
   const code = page.getByTestId("connect-code");
