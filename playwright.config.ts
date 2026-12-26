@@ -6,6 +6,7 @@ import {
   E2E_PORT,
   NO_READER_PORT,
   NO_READER_URL,
+  OVERVIEW_TOKEN,
   REVIEW_AGENT_CLIENT_ID,
   STUB_URL,
 } from "./tests/e2e/support/settings";
@@ -64,10 +65,11 @@ export default defineConfig({
         PORT: String(E2E_PORT),
         PUBLIC_URL: BASE_URL,
         CF_ACCESS_REVIEW_AGENT_CLIENT_ID: REVIEW_AGENT_CLIENT_ID,
+        OVERVIEW_TOKEN,
       },
     },
     {
-      // The same build with the reader setting empty.
+      // The same build with the reader and overview settings empty.
       command: "node .next/standalone/server.js",
       url: `${NO_READER_URL}/healthz`,
       reuseExistingServer: false,
@@ -77,6 +79,7 @@ export default defineConfig({
         PORT: String(NO_READER_PORT),
         PUBLIC_URL: NO_READER_URL,
         CF_ACCESS_REVIEW_AGENT_CLIENT_ID: "",
+        OVERVIEW_TOKEN: "",
       },
     },
   ],

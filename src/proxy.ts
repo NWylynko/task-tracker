@@ -5,18 +5,22 @@ import {
   identifyViewer,
 } from "@/server/auth/access";
 import { AccessDeniedError } from "@/server/auth/cloudflare-access";
+import { OVERVIEW_PATH } from "@/server/auth/overview-token";
 import { isPublicPath } from "@/server/auth/public-paths";
 import { READ_ONLY_REFUSAL, readerMaySend } from "@/server/auth/reader";
 import { logger } from "@/server/logger";
 
 /**
- * Gate for the web app: every request outside the public paths must carry a
- * valid Cloudflare Access JWT, and a reader may only read. Pages and actions verify again in the data
+ * Gate for the web app: every request outside the public paths and the
+ * overview must carry a valid Cloudflare Access JWT, and a reader may only
+ * read. Pages and actions verify again in the data
  * access layer (src/server/auth/session.ts), so this is not the only check.
  */
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (isPublicPath(pathname)) return NextResponse.next();
+  // Its route asks for its own token, and takes no other sign-in.
+  if (pathname === OVERVIEW_PATH) return NextResponse.next();
 
   const token =
     request.headers.get(ACCESS_HEADER) ??

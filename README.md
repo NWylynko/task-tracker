@@ -265,9 +265,10 @@ The agent sends both as the `CF-Access-Client-Id` and `CF-Access-Client-Secret`
 headers. Without this setting the tracker refuses every service token, and with
 it every other one, even if an Access policy lets them through.
 
-The tracker verifies the Access token itself on every other request and
-refuses anything without one, so a bypass that is too broad can't open up
-the app; one that is too narrow only stops agents connecting.
+The tracker verifies the Access token itself on every other request, except for
+[the overview](#6-the-overview-optional), and refuses anything without one, so
+a bypass that is too broad can't open up the app; one that is too narrow only
+stops agents connecting.
 
 The tracker's Content Security Policy blocks scripts from other origins, so
 leave Rocket Loader and Web Analytics off for this hostname.
@@ -463,6 +464,23 @@ kubectl -n tracker delete secret task-tracker-storage
 
 Deleting the PVC deletes the files, so keep a backup until you're sure.
 
+### 6. The overview (optional)
+
+Another program in your cluster, such as a dashboard, can read the state of all
+projects as JSON: tickets per stage, open questions, what only you can do, what is
+being worked on and what went live. Set `OVERVIEW_TOKEN` to a new secret
+(`openssl rand -hex 32`) in the `task-tracker` Secret, restart the app, and call the
+Service inside the cluster:
+
+```sh
+curl -H "Authorization: Bearer $OVERVIEW_TOKEN" http://tracker.internal/api/overview
+```
+
+The fields are in [overview.ts](src/server/domain/overview.ts). The token opens
+this one route and nothing else, and no other login opens the route. It answers
+for any host name and over plain HTTP. Without the setting it answers 404. Keep `/api/overview` out of the Cloudflare Access bypass, so
+that from the internet it stays behind Access.
+
 ## Security
 
 - **You:** Cloudflare Access in front, plus the tracker's own check of the
@@ -473,6 +491,9 @@ Deleting the PVC deletes the files, so keep a backup until you're sure.
   reading only, and it can't upload files or approve an agent's connection. It
   can read every ticket and attachment, so give its secret only to an agent you
   would show them to.
+- **The overview token**, if you set one, reads `/api/overview` and nothing else.
+  It shows the titles and questions of tickets, without descriptions, comments or
+  attachments.
 - **Agents:** OAuth 2.1 with PKCE, dynamic client registration limited to
   Claude's callback and loopback redirects, and a code you type to approve
   each connection. Access tokens last an hour and work only for `/mcp`;

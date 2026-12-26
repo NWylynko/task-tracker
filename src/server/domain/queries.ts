@@ -542,7 +542,7 @@ async function summarize(
   });
 }
 
-const isOpenQuestion = and(
+export const isOpenQuestion = and(
   isNull(questions.answer),
   isNull(questions.withdrawnAt),
 );
@@ -556,9 +556,11 @@ const hasWorkIn = (state: WorkState) =>
     join ${workRecordItems} on ${workRecordItems.workRecordId} = ${workRecords.id}
     where ${workRecordItems.itemId} = ${items.id} and ${workRecords.state} = ${state})`;
 
+/** At least one branch is merged and none is open. */
+export const isMerged = sql<boolean>`(${hasWorkIn("merged")} and not ${hasWorkIn("open")})`;
+
 /** TT-7: merged and waiting for a deploy. */
-const isReadyToDeploy = sql<boolean>`(${items.status} = 'in_review'
-  and ${hasWorkIn("merged")} and not ${hasWorkIn("open")})`;
+const isReadyToDeploy = sql<boolean>`(${items.status} = 'in_review' and ${isMerged})`;
 
 /** Builds WHERE conditions for item filters. */
 function filterConditions(filters: ItemFilters): SQL[] {
@@ -1489,12 +1491,14 @@ export async function inProgressCount(tx: Executor): Promise<number> {
   return row?.value ?? 0;
 }
 
-const manualWhere = and(
-  eq(items.owner, true),
+/** Not live, not held, and in a project that isn't archived. */
+export const isUnfinished = and(
   ne(items.status, "live"),
   isNull(items.holdKind),
   isNull(projects.archivedAt),
 );
+
+export const manualWhere = and(eq(items.owner, true), isUnfinished);
 
 export type ManualItem = ItemSummary & {
   projectName: string;

@@ -170,6 +170,9 @@ itemKey, kind})` inside its transaction, so the event fires only on commit.
 - Public paths (Cloudflare Access must **bypass** these; the README shows the
   policy): `/mcp`, `/.well-known/oauth-*`, `/api/auth/*`, `/connect`,
   `/skill.md`, `/healthz`, `/readyz`.
+- `/api/overview` takes only `OVERVIEW_TOKEN` (TT-87). Its caller is inside the
+  cluster, so the proxy lets it through without an Access JWT, but Cloudflare
+  doesn't bypass it.
 - Local dev: `AUTH_DEV_BYPASS=true` acts as `DEV_OWNER_EMAIL`. The app
   refuses to start with it when `NODE_ENV=production`. E2E tests use the real
   verification path with a locally signed JWT and a test JWKS URL.
@@ -429,6 +432,7 @@ Outline:
 | `PUBLIC_URL`                             | e.g. `https://tracker.example.com`. Used for the OAuth issuer, the MCP resource URL and links |
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Cloudflare Access team domain and application audience tag                                    |
 | `CF_ACCESS_REVIEW_AGENT_CLIENT_ID`       | Optional: the client ID of the one service token let in, read-only                            |
+| `OVERVIEW_TOKEN`                         | Optional secret: the login for `GET /api/overview`, and only that                             |
 | `BETTER_AUTH_SECRET`                     | Secret, used to sign OAuth state                                                              |
 | `OWNER_NAME`                             | Display name                                                                                  |
 | `CLAIM_STALE_HOURS`                      | Default 4                                                                                     |
