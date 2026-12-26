@@ -1320,8 +1320,62 @@ export async function getTimeline(
 /* ------------------------------------------------------------ agent views */
 
 /**
- * Tickets an agent can pick up now: Todo, unclaimed, not the owner's, not
+ * An agent can pick the ticket up now: Todo, unclaimed, not the owner's, not
  * held, no open questions, and not blocked by an unfinished item (see blockerDone).
+ * For queries on `items` joined with `projects`. find_work and the Start
+ * button (src/server/agent-starts) both use it, so they always agree.
+ */
+export function canBePickedUp(tx: Executor) {
+  const blocker = alias(items, "blocker");
+  const child = alias(items, "child");
+  return and(
+    eq(items.status, "todo"),
+    isNull(items.claimedBy),
+    eq(items.owner, false),
+    isNull(items.holdKind),
+    isNull(projects.archivedAt),
+    notExists(
+      tx
+        .select({ one: sql`1` })
+        .from(questions)
+        .where(
+          and(
+            eq(questions.itemId, items.id),
+            isNull(questions.answer),
+            isNull(questions.withdrawnAt),
+          ),
+        ),
+    ),
+    notExists(
+      tx
+        .select({ one: sql`1` })
+        .from(itemRelations)
+        .innerJoin(blocker, eq(blocker.id, itemRelations.fromItemId))
+        .where(
+          and(
+            eq(itemRelations.toItemId, items.id),
+            eq(itemRelations.kind, "blocks"),
+            not(blockerDone(tx, blocker)),
+          ),
+        ),
+    ),
+    // An umbrella's work is in its sub-items (see umbrella.ts).
+    notExists(
+      tx
+        .select({ one: sql`1` })
+        .from(child)
+        .where(
+          and(
+            eq(child.parentId, items.id),
+            or(isNull(child.holdKind), ne(child.holdKind, "canceled")),
+          ),
+        ),
+    ),
+  );
+}
+
+/**
+ * Tickets an agent can pick up now (see canBePickedUp).
  * Highest priority first, then the longest waiting. In a ranked project, in
  * the order of its ranking; across projects its tickets of one priority stay
  * together in that order, placed by the one that has waited longest.
@@ -1330,59 +1384,16 @@ export async function findWork(
   tx: Executor,
   options: { project?: string; limit?: number } = {},
 ): Promise<ItemSummary[]> {
-  const blocker = alias(items, "blocker");
-  const child = alias(items, "child");
   const rows = await tx
     .select(baseItemColumns)
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(
       and(
-        eq(items.status, "todo"),
-        isNull(items.claimedBy),
-        eq(items.owner, false),
-        isNull(items.holdKind),
-        isNull(projects.archivedAt),
+        canBePickedUp(tx),
         ...(options.project
           ? [eq(projects.key, options.project.toUpperCase())]
           : []),
-        notExists(
-          tx
-            .select({ one: sql`1` })
-            .from(questions)
-            .where(
-              and(
-                eq(questions.itemId, items.id),
-                isNull(questions.answer),
-                isNull(questions.withdrawnAt),
-              ),
-            ),
-        ),
-        notExists(
-          tx
-            .select({ one: sql`1` })
-            .from(itemRelations)
-            .innerJoin(blocker, eq(blocker.id, itemRelations.fromItemId))
-            .where(
-              and(
-                eq(itemRelations.toItemId, items.id),
-                eq(itemRelations.kind, "blocks"),
-                not(blockerDone(tx, blocker)),
-              ),
-            ),
-        ),
-        // An umbrella's work is in its sub-items (see umbrella.ts).
-        notExists(
-          tx
-            .select({ one: sql`1` })
-            .from(child)
-            .where(
-              and(
-                eq(child.parentId, items.id),
-                or(isNull(child.holdKind), ne(child.holdKind, "canceled")),
-              ),
-            ),
-        ),
       ),
     )
     .orderBy(

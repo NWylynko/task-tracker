@@ -9,6 +9,7 @@ import {
   type ItemStatus,
 } from "@/server/db/schema";
 import { env } from "@/server/env";
+import { finishAgentStart } from "@/server/agent-starts/starts";
 import { recordActivity } from "./activity";
 import { actorConnectionId, type Actor } from "./actor";
 import { DomainError, notFound } from "./errors";
@@ -303,6 +304,7 @@ async function setClaim(
     claimSessionClaimedAt: sessionUrl === null ? null : claimedAt,
   });
   if (claim) {
+    await finishAgentStart(ctx.tx, item.id);
     await recordActivity(ctx.tx, item.id, actor, "claimed", {
       agent: claim.agent,
       ...data,

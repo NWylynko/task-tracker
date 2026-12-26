@@ -252,6 +252,9 @@ export const claimItemInput = z.object({
   sessionUrl: sessionUrlSchema.optional(),
 });
 
+/** For the owner's Start button; no MCP tool takes it. */
+export const agentStartInput = z.object({ key: itemKeySchema });
+
 export const releaseItemInput = z.object({
   key: itemKeySchema,
   note: noteSchema.optional(),

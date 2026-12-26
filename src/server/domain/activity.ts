@@ -13,6 +13,7 @@ export type ActivityKind =
   | "hold_lifted"
   | "claimed"
   | "released"
+  | "agent_started"
   | "question_asked"
   | "question_answered"
   | "question_withdrawn"

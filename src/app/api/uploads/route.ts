@@ -1,5 +1,5 @@
 import { DomainError } from "@/server/domain/errors";
-import { ownerRoute } from "@/server/storage/upload-route";
+import { ownerRoute } from "@/server/auth/owner-route";
 import { startUpload } from "@/server/storage/upload-sessions";
 
 /**

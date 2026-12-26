@@ -8,7 +8,9 @@ export type TrackerEvent =
   | { type: "item"; projectKey: string; itemKey: string; change: string }
   | { type: "project"; projectKey: string }
   | { type: "labels" }
-  | { type: "connections" };
+  | { type: "connections" }
+  /** The projects whose tickets have a Start button (TT-86). */
+  | { type: "startable_projects" };
 
 export function eventKey(event: TrackerEvent): string {
   switch (event.type) {
@@ -18,6 +20,7 @@ export function eventKey(event: TrackerEvent): string {
       return `project:${event.projectKey}`;
     case "labels":
     case "connections":
+    case "startable_projects":
       return event.type;
   }
 }

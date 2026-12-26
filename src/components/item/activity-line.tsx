@@ -189,6 +189,13 @@ export function describeActivity(
           <Note value={data.note} />
         </>
       );
+    case "agent_started":
+      return (
+        <>
+          started the agent{" "}
+          <span className="font-medium text-foreground">{str(data.agent)}</span>
+        </>
+      );
     case "question_asked":
       return <>asked Q{str(data.number)}</>;
     case "question_answered":
