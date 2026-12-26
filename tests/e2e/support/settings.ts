@@ -7,12 +7,16 @@ export const TEAM_DOMAIN = "e2e.cloudflareaccess.com";
 export const AUDIENCE = "e2e-audience";
 /** A made-up service token's client ID: the reader the app is told about. */
 export const REVIEW_AGENT_CLIENT_ID = "e2e-review-agent.access";
-/** The same app with no reader configured, as every install starts out. */
+/** A made-up token for the overview (TT-87). */
+export const OVERVIEW_TOKEN = "e2e-overview-e2e-overview-e2e-overview";
+/** The same app with no reader and no overview token, as every install starts out. */
 export const NO_READER_PORT = Number(process.env.E2E_NO_READER_PORT ?? 3101);
 export const NO_READER_URL = `http://127.0.0.1:${String(NO_READER_PORT)}`;
 /** The server that stop.spec.ts starts, stops and replaces. */
 export const STOPPING_PORT = Number(process.env.E2E_STOPPING_PORT ?? 3102);
 export const STOPPING_URL = `http://127.0.0.1:${String(STOPPING_PORT)}`;
+/** The server that overview.spec.ts starts, with a public https address. */
+export const INTERNAL_PORT = Number(process.env.E2E_INTERNAL_PORT ?? 3103);
 export const OWNER_EMAIL = "owner@example.com";
 export const DATABASE_URL =
   process.env.E2E_DATABASE_URL ??

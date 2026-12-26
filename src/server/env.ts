@@ -66,6 +66,13 @@ const schema = z
         )
         .optional(),
     ),
+    /** Opens GET /api/overview and nothing else. Unset: there is no overview. */
+    OVERVIEW_TOKEN: optionalText.pipe(
+      z
+        .string()
+        .min(32, "use at least 32 random characters (openssl rand -hex 32)")
+        .optional(),
+    ),
     /** Overrides the JWKS URL derived from the team domain (tests only). */
     CF_ACCESS_CERTS_URL: z.url().optional(),
     BETTER_AUTH_SECRET: z

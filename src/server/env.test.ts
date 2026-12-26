@@ -48,6 +48,14 @@ describe("parseEnv", () => {
     expect(() => setting("the-secret-by-mistake")).toThrow(/ends in \.access/);
   });
 
+  it("takes an overview token only if it is long enough", () => {
+    const setting = (OVERVIEW_TOKEN: string) =>
+      parseEnv({ ...base, OVERVIEW_TOKEN }).OVERVIEW_TOKEN;
+    expect(setting("t".repeat(32))).toBe("t".repeat(32));
+    expect(setting("  ")).toBeUndefined();
+    expect(() => setting("short")).toThrow(/OVERVIEW_TOKEN/);
+  });
+
   it("refuses the dev bypass in production", () => {
     expect(() =>
       parseEnv({ ...base, NODE_ENV: "production", AUTH_DEV_BYPASS: "true" }),

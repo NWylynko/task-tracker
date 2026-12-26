@@ -23,6 +23,7 @@ describe("isPublicPath", () => {
     "/APP-42",
     "/settings/agents",
     "/api/events",
+    "/api/overview", // its own token, but never a Cloudflare bypass (TT-87)
     "/mcpx",
     "/connected",
     "/skill.md.bak",

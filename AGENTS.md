@@ -23,6 +23,7 @@ A reader (the review agent's Cloudflare service token) sees every page and must 
 - **Call `getOwner()` by default.** It refuses a reader. Server Actions get it through `run()`, uploads through `ownerRoute()`.
 - **`getViewer()` and `runReadOnly()` let a reader in.** Use them only where nothing is written and nothing returned is a secret or a usable token.
 - **A new route under `/api`** is closed to a reader until it is listed in `src/server/auth/reader.ts`.
+- **`/api/overview` has a login of its own,** `OVERVIEW_TOKEN`, which opens nothing else. Its answer goes to another program, so add nothing private to it: no descriptions, comments, attachments, sessions or email addresses.
 - **A new read-only action** also goes in `OPEN_TO_A_READER` in `tests/e2e/review-agent.spec.ts`, which calls every action in the build as a reader.
 
 ## Live updates
