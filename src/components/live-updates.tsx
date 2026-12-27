@@ -34,10 +34,20 @@ const SETTLE_MS = 300;
  * (src/server/realtime/change-marker.ts). The stream says how far it is when
  * it opens: if that differs, the page may have missed a change.
  *
+ * `tomorrow` is how long it was, when the page was read, until the owner's next
+ * day starts. That sends no event, but a ticket can become ready then (TT-93).
+ * Each refresh brings a new one.
+ *
  * Going back or forward shows a page Next.js kept. It is refreshed if it missed
  * a change that didn't concern the pages open since (src/lib/kept-pages.ts).
  */
-export function LiveUpdates({ marker }: { marker: string }) {
+export function LiveUpdates({
+  marker,
+  tomorrow,
+}: {
+  marker: string;
+  tomorrow: { inMs: number };
+}) {
   const router = useRouter();
   const shown = useRef(marker);
   useEffect(() => {
@@ -47,6 +57,16 @@ export function LiveUpdates({ marker }: { marker: string }) {
   const [kept] = useState(() => new KeptPages());
   /** The page a link is opening, and when that started. */
   const following = useRef<{ href: string; since: number } | null>(null);
+
+  const refreshPage = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    const dayStarts = setTimeout(() => {
+      refreshPage.current();
+    }, tomorrow.inMs);
+    return () => {
+      clearTimeout(dayStarts);
+    };
+  }, [tomorrow]);
 
   const pathname = usePathname();
   const search = useSearchParams();
@@ -94,6 +114,7 @@ export function LiveUpdates({ marker }: { marker: string }) {
       // Coalesce bursts (an agent's triage is several changes in a row).
       if (timer === undefined) schedule(delay);
     }
+    refreshPage.current = refresh;
 
     source.addEventListener("ready", (message: MessageEvent<string>) => {
       setState("live");

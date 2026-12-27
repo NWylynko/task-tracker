@@ -11,10 +11,11 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { formatDay } from "@/lib/display";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getViewer } from "@/server/auth/session";
 import { db } from "@/server/db/client";
-import { manualItems } from "@/server/domain/queries";
+import { manualItems, type ManualItem } from "@/server/domain/queries";
 
 export const metadata: Metadata = { title: "Manual" };
 
@@ -65,8 +66,35 @@ async function ManualList() {
       </div>
     );
   }
+  const ready = items.filter((item) => item.ready);
+  const later = items.filter((item) => !item.ready);
   return (
-    <ul className="border-t" aria-label="Manual tasks">
+    <>
+      {ready.length > 0 ? (
+        <ManualRows label="Manual tasks" items={ready} />
+      ) : (
+        <p className="border-t px-3 py-3 text-sm text-muted-foreground sm:px-4">
+          Nothing for you to do right now.
+        </p>
+      )}
+      {later.length > 0 ? (
+        <section className="mt-6">
+          <div className="px-3 pb-2 sm:px-4">
+            <h2 className="font-semibold">Later</h2>
+            <p className="text-sm text-muted-foreground">
+              These move up by themselves once nothing holds them back.
+            </p>
+          </div>
+          <ManualRows label="Later" items={later} />
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+function ManualRows({ label, items }: { label: string; items: ManualItem[] }) {
+  return (
+    <ul className="border-y" aria-label={label}>
       {items.map((item) => (
         <ItemRow
           key={item.id}
@@ -75,6 +103,7 @@ async function ManualList() {
           project={{ key: item.projectKey, name: item.projectName }}
           note={
             <>
+              <Reasons item={item} />
               <Sources label="Blocks" sources={item.blocks} strong />
               <Sources label="For" sources={item.related} />
             </>
@@ -86,7 +115,29 @@ async function ManualList() {
   );
 }
 
-/** The tickets a manual task was filed for. */
+/** Why a ticket is later (TT-93). */
+function Reasons({ item }: { item: ManualItem }) {
+  return (
+    <>
+      {item.dayToCome === null ? null : (
+        <span className="text-xs whitespace-nowrap">
+          From {formatDay(item.dayToCome)}
+        </span>
+      )}
+      {item.waitingFor === null ? null : (
+        <span
+          className="min-w-0 text-xs wrap-anywhere sm:truncate"
+          title={item.waitingFor}
+        >
+          Waits for {item.waitingFor}
+        </span>
+      )}
+      <Sources label="After" sources={item.blockedBy} />
+    </>
+  );
+}
+
+/** Other tickets that a manual task has to do with. */
 function Sources({
   label,
   sources,

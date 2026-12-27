@@ -70,6 +70,7 @@ describe("the overview", () => {
       stages: [],
       questions: { total: 0, shown: [] },
       yours: { total: 0, shown: [] },
+      later: { total: 0, shown: [] },
       inWork: [],
       live: { day: 0, week: 0, shown: [] },
     });
@@ -151,6 +152,7 @@ describe("the overview", () => {
           { key: low, title: "Buy a cable", priority: "low" },
         ],
       },
+      later: { total: 0, shown: [] },
       inWork: [
         {
           key: unclaimed,

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { STATUS_META } from "@/lib/display";
+import { formatDay, STATUS_META } from "@/lib/display";
 import { ITEM_STATUSES, type ItemStatus } from "@/lib/enums";
 
 const RELATION_PHRASES: Record<string, Record<string, string>> = {
@@ -91,6 +91,24 @@ function describeChanges(changes: Record<string, Change>): ReactNode[] {
           </span>,
         );
         break;
+      case "waitingFor":
+        parts.push(
+          <span key={field}>
+            {change.to
+              ? `noted that it waits for ${str(change.to)}`
+              : `noted that it no longer waits for ${str(change.from)}`}
+          </span>,
+        );
+        break;
+      case "readyOn":
+        parts.push(
+          <span key={field}>
+            {change.to
+              ? `put it off until ${formatDay(str(change.to))}`
+              : `removed its date, ${formatDay(str(change.from))}`}
+          </span>,
+        );
+        break;
       default:
         parts.push(
           <span key={field}>
@@ -120,6 +138,8 @@ export function describeActivity(
         <>
           created it in {stage(data.status)}
           {data.owner ? ", for the owner to do by hand" : ""}
+          {data.readyOn ? ` from ${formatDay(str(data.readyOn))}` : ""}
+          {data.waitingFor ? `, waiting for ${str(data.waitingFor)}` : ""}
         </>
       );
     case "updated":

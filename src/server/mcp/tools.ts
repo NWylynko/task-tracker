@@ -516,7 +516,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Waiting on the owner",
       description:
-        "Everything that needs the owner's answer or review, across all projects in one call: tickets with open questions (with their options) and tickets in in_review. Newest first, grouped by project. Held tickets are left out. `merged: true` means only the deploy is left. The owner's own tickets are here only when they have an open question; list the rest with search_items and owner: true.",
+        "Everything that needs the owner's answer or review, across all projects in one call: tickets with open questions (with their options) and tickets in in_review. Newest first, grouped by project. Held tickets are left out. `merged: true` means only the deploy is left. The owner's own tickets are here only when they have an open question; list those the owner can do now with search_items and ready: true, and those that wait with ready: false.",
       input: z.object({ project: projectKeySchema.optional() }),
       output: z.object({
         total: z.number(),
@@ -551,7 +551,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Search items",
       description:
-        'Full-text search (quotes, -exclude and OR work) plus filters. Held items are excluded unless `held` says otherwise. `readyToDeploy: true` lists merged tickets waiting for a deploy. To check for news (a manager bot waking up), pass `updatedSince` with the newest `updatedAt` you have seen, and `held: "include"` so new holds show too: without a query, the newest change comes first. Page with `cursor` from the previous result.',
+        'Full-text search (quotes, -exclude and OR work) plus filters. Held items are excluded unless `held` says otherwise. `readyToDeploy: true` lists merged tickets waiting for a deploy. `ready: true` lists what the owner can do by hand now, `ready: false` what the owner can do later. To check for news (a manager bot waking up), pass `updatedSince` with the newest `updatedAt` you have seen, and `held: "include"` so new holds show too: without a query, the newest change comes first. Page with `cursor` from the previous result.',
       input: itemFiltersSchema.extend({
         limit: z.number().int().min(1).max(100).optional(),
         cursor: z
@@ -652,7 +652,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Create an item",
       description:
-        "Create a raw issue (backlog, the default) or a ready ticket (triaged). Search first to avoid duplicates. Can set a parent (to make a sub-item) and labels; link related items afterwards with link_items. For a step only the owner can do (accounts, secrets, money, physical steps), pass owner: true and status: todo, then link it to the ticket that needs it.",
+        "Create a raw issue (backlog, the default) or a ready ticket (triaged). Search first to avoid duplicates. Can set a parent (to make a sub-item) and labels; link related items afterwards with link_items. For a step only the owner can do (accounts, secrets, money, physical steps), pass owner: true and status: todo, then link it to the ticket that needs it. If the owner can't do all of it right now, link its blocker or set waitingFor or readyOn.",
       input: withAgent(createItemInput),
       output: itemStateOut,
       annotations: WRITE,
@@ -673,7 +673,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Triage an item",
       description:
-        "Turn a raw issue into a ticket in one step: rewrite the title and description, set type, priority and labels, mark it as the owner's to do by hand (owner), ask questions, split off sub-items, and move it to triaged — or straight to todo with ready: true when no questions are open.",
+        "Turn a raw issue into a ticket in one step: rewrite the title and description, set type, priority and labels, mark it as the owner's to do by hand (owner) and say what that waits for (waitingFor, readyOn), ask questions, split off sub-items, and move it to triaged — or straight to todo with ready: true when no questions are open.",
       input: withAgent(triageItemInput),
       output: z.object({
         status: z.string(),
@@ -713,7 +713,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Update an item",
       description:
-        "Edit an item's title, description, type, priority, labels or parent, or mark it as the owner's to do by hand (owner). Pass ifRevision (from get_item) to refuse the change if someone else edited the item since you read it.",
+        "Edit an item's title, description, type, priority, labels or parent, or mark it as the owner's to do by hand (owner). waitingFor and readyOn say what an owner's ticket waits for; null clears them. Pass ifRevision (from get_item) to refuse the change if someone else edited the item since you read it.",
       input: withAgent(updateItemInput),
       output: itemStateOut.extend({ changed: z.boolean() }),
       annotations: UPSERT,

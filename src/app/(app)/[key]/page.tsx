@@ -279,6 +279,8 @@ async function Item({
               allLabels={allLabels.map(({ name, color }) => ({ name, color }))}
               parent={item.parent}
               owner={item.owner !== null}
+              waitingFor={item.waitingFor}
+              readyOn={item.readyOn}
               ownerName={env().OWNER_NAME}
             />
           </div>

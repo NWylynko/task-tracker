@@ -11,6 +11,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   max,
   ne,
   not,
@@ -51,6 +52,7 @@ import { notFound } from "./errors";
 import { itemFiltersSchema, type ItemFilters } from "./inputs";
 import { formatKey, isItemKey, parseItemKey } from "./keys";
 import { parseInput } from "./mutation";
+import { ownersToday } from "./owner-day";
 import {
   allowedMoves,
   STAGE_BY_STATUS,
@@ -71,8 +73,8 @@ const REVIEW_OR_LATER = STAGES.slice(
  * TT-14: when a `blocks` relation stops blocking. The blocker is done when it
  * is Live, or in In Review or later with every work record merged (at least
  * one): dependent work can start from main without waiting for a deploy.
- * Canceled blockers never block. find_work and blockedBy (get_item and the
- * item page) both use this, so they always agree. Never null.
+ * Canceled blockers never block. find_work, blockedBy (get_item and the item
+ * page) and manualWhere all use this, so they always agree. Never null.
  */
 function blockerDone(
   tx: Executor,
@@ -95,6 +97,106 @@ function blockerDone(
       notExists(records(ne(record.state, "merged"))),
     ),
   )}, false)`;
+}
+
+const blocker = alias(items, "blocker");
+
+/** For relations joined with `blocker`: it holds up the ticket at the end. */
+const stillBlocks = (tx: Executor) =>
+  and(eq(itemRelations.kind, "blocks"), not(blockerDone(tx, blocker)));
+
+/** No unfinished ticket blocks this one. */
+const isUnblocked = (tx: Executor) =>
+  notExists(
+    tx
+      .select({ one: sql`1` })
+      .from(itemRelations)
+      .innerJoin(blocker, eq(blocker.id, itemRelations.fromItemId))
+      .where(and(eq(itemRelations.toItemId, items.id), stillBlocks(tx))),
+  );
+
+/* ------------------------------------------------------- ready or later */
+
+/** Not live, not held, and in a project that isn't archived. */
+export const isUnfinished = and(
+  ne(items.status, "live"),
+  isNull(items.holdKind),
+  isNull(projects.archivedAt),
+);
+
+/** The owner's to do, now or later. */
+const isManual = and(eq(items.owner, true), isUnfinished);
+
+/**
+ * TT-93: nothing holds it back: no blocker, no `waitingFor`, and its day has
+ * started for the owner. Worked out on every read, so nobody has to flip it.
+ * Never null.
+ */
+const nothingHoldsItBack = (tx: Executor) =>
+  and(
+    isNull(items.waitingFor),
+    or(isNull(items.readyOn), lte(items.readyOn, ownersToday())),
+    isUnblocked(tx),
+  );
+
+/**
+ * The owner's tickets that the owner can do now (`true`), or that wait
+ * (`false`). The Manual page, its badge, search_items and the overview all use
+ * this. For queries on `items` joined with `projects`.
+ */
+export function manualWhere(tx: Executor, ready: boolean) {
+  const free = sql`(${nothingHoldsItBack(tx)})`;
+  return and(isManual, ready ? free : not(free));
+}
+
+/** True or false as in manualWhere; null for a ticket that is in neither. */
+const readyColumn = (tx: Executor) =>
+  sql<
+    boolean | null
+  >`case when ${isManual} then (${nothingHoldsItBack(tx)}) end`;
+
+/** The day it still waits for; null once that day has started. */
+const dayToCome = () =>
+  sql<
+    string | null
+  >`case when ${items.readyOn} > ${ownersToday()} then ${items.readyOn} end`;
+
+/** Most urgent first, then the longest waiting. */
+export const manualOrder = () => [asc(PRIORITY_ORDER), asc(items.createdAt)];
+
+/** Those with a day first, the soonest on top. */
+export const laterOrder = () => [
+  sql`${dayToCome()} asc nulls last`,
+  ...manualOrder(),
+];
+
+export type Blocker = { key: string; title: string };
+
+/** What still blocks each of these tickets. */
+export async function openBlockers(
+  tx: Executor,
+  ids: string[],
+): Promise<Map<string, Blocker[]>> {
+  const found = new Map<string, Blocker[]>();
+  if (ids.length === 0) return found;
+  const rows = await tx
+    .select({
+      itemId: itemRelations.toItemId,
+      number: blocker.number,
+      projectKey: projects.key,
+      title: blocker.title,
+    })
+    .from(itemRelations)
+    .innerJoin(blocker, eq(blocker.id, itemRelations.fromItemId))
+    .innerJoin(projects, eq(projects.id, blocker.projectId))
+    .where(and(inArray(itemRelations.toItemId, ids), stillBlocks(tx)))
+    .orderBy(asc(itemRelations.createdAt));
+  for (const { itemId, projectKey, number, title } of rows)
+    found.set(itemId, [
+      ...(found.get(itemId) ?? []),
+      { key: formatKey(projectKey, number), title },
+    ]);
+  return found;
 }
 
 /* ------------------------------------------------------------------ types */
@@ -142,6 +244,12 @@ export type ItemSummary = {
   claim: ClaimInfo | null;
   /** The owner's name when the ticket is theirs to do by hand, else null. */
   owner: string | null;
+  /** What it waits for that isn't a ticket. */
+  waitingFor: string | null;
+  /** The day the owner can do it from, like "2026-12-30". */
+  readyOn: string | null;
+  /** Whether the owner can do it now; null when it isn't the owner's to do. */
+  ready: boolean | null;
   labels: { name: string; color: LabelColor }[];
   openQuestions: number;
   parentKey: string | null;
@@ -252,7 +360,7 @@ function escapeLike(value: string) {
 /** The place in the ranking; the same for all in a project that has none. */
 const RANK_ORDER = sql`case when ${projects.ordering} = 'rank' then ${items.rank} end asc nulls last`;
 
-const baseItemColumns = {
+const itemColumns = (tx: Executor) => ({
   id: items.id,
   number: items.number,
   projectKey: projects.key,
@@ -272,10 +380,13 @@ const baseItemColumns = {
   claimSessionClaimedAt: items.claimSessionClaimedAt,
   parentId: items.parentId,
   owner: items.owner,
+  waitingFor: items.waitingFor,
+  readyOn: items.readyOn,
+  ready: readyColumn(tx),
   createdAt: items.createdAt,
   updatedAt: items.updatedAt,
   statusChangedAt: items.statusChangedAt,
-};
+});
 
 type BaseRow = {
   id: string;
@@ -297,6 +408,9 @@ type BaseRow = {
   claimSessionClaimedAt: Date | null;
   parentId: string | null;
   owner: boolean;
+  waitingFor: string | null;
+  readyOn: string | null;
+  ready: boolean | null;
   createdAt: Date;
   updatedAt: Date;
   statusChangedAt: Date;
@@ -520,6 +634,9 @@ async function summarize(
           : null,
       claim,
       owner: row.owner ? env().OWNER_NAME : null,
+      waitingFor: row.waitingFor,
+      readyOn: row.readyOn,
+      ready: row.ready,
       labels: (labelsByItem.get(row.id) ?? []).map(({ name, color }) => ({
         name,
         color,
@@ -563,8 +680,8 @@ export const isMerged = sql<boolean>`(${hasWorkIn("merged")} and not ${hasWorkIn
 const isReadyToDeploy = sql<boolean>`(${items.status} = 'in_review' and ${isMerged})`;
 
 /** Builds WHERE conditions for item filters. */
-function filterConditions(filters: ItemFilters): SQL[] {
-  const conditions: SQL[] = [];
+function filterConditions(tx: Executor, filters: ItemFilters): SQL[] {
+  const conditions: (SQL | undefined)[] = [];
   if (filters.project) conditions.push(eq(projects.key, filters.project));
   if (filters.status?.length)
     conditions.push(inArray(items.status, filters.status));
@@ -577,6 +694,8 @@ function filterConditions(filters: ItemFilters): SQL[] {
   if (filters.claimed === false) conditions.push(isNull(items.claimedBy));
   if (filters.owner !== undefined)
     conditions.push(eq(items.owner, filters.owner));
+  if (filters.ready !== undefined)
+    conditions.push(manualWhere(tx, filters.ready));
   const held = filters.held ?? "exclude";
   if (held === "exclude") conditions.push(isNull(items.holdKind));
   if (held === "only") conditions.push(isNotNull(items.holdKind));
@@ -606,7 +725,7 @@ function filterConditions(filters: ItemFilters): SQL[] {
         where ${parentProject.key} = ${projectKey} and ${parent.number} = ${number})`,
     );
   }
-  return conditions;
+  return conditions.filter((condition) => condition !== undefined);
 }
 
 /**
@@ -660,7 +779,7 @@ export async function searchItems(
   const filters = parseInput(itemFiltersSchema, rawFilters);
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
   const offset = Math.max(options.offset ?? 0, 0);
-  const conditions = filterConditions(filters);
+  const conditions = filterConditions(tx, filters);
   let rank: SQL<number> | undefined;
   if (filters.query) {
     const match = textMatch(filters.query);
@@ -683,7 +802,7 @@ export async function searchItems(
           desc(items.updatedAt),
         ];
   const rows = await tx
-    .select(baseItemColumns)
+    .select(itemColumns(tx))
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(where)
@@ -741,7 +860,7 @@ export async function projectBoard(
 }> {
   const project = await getProject(tx, projectKey);
   const filters = parseInput(itemFiltersSchema, rawFilters);
-  const conditions = filterConditions({
+  const conditions = filterConditions(tx, {
     ...filters,
     project: project.key,
     held: "exclude",
@@ -761,7 +880,7 @@ export async function projectBoard(
     ? or(ne(items.status, "live"), gte(items.statusChangedAt, cutoff))
     : undefined;
   const rows = await tx
-    .select(baseItemColumns)
+    .select(itemColumns(tx))
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(and(...conditions, ...(visible ? [visible] : [])))
@@ -971,7 +1090,7 @@ export async function getItemDetail(
   const { projectKey, number, key } = parseItemKey(rawKey);
   const [row] = await tx
     .select({
-      ...baseItemColumns,
+      ...itemColumns(tx),
       description: items.description,
       revision: items.revision,
       createdByName: items.createdByName,
@@ -988,7 +1107,7 @@ export async function getItemDetail(
   if (!summary) throw notFound(`Item ${key}`);
 
   const childRows = await tx
-    .select(baseItemColumns)
+    .select(itemColumns(tx))
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(eq(items.parentId, row.id))
@@ -1326,7 +1445,6 @@ export async function getTimeline(
  * button (src/server/agent-starts) both use it, so they always agree.
  */
 export function canBePickedUp(tx: Executor) {
-  const blocker = alias(items, "blocker");
   const child = alias(items, "child");
   return and(
     eq(items.status, "todo"),
@@ -1346,19 +1464,7 @@ export function canBePickedUp(tx: Executor) {
           ),
         ),
     ),
-    notExists(
-      tx
-        .select({ one: sql`1` })
-        .from(itemRelations)
-        .innerJoin(blocker, eq(blocker.id, itemRelations.fromItemId))
-        .where(
-          and(
-            eq(itemRelations.toItemId, items.id),
-            eq(itemRelations.kind, "blocks"),
-            not(blockerDone(tx, blocker)),
-          ),
-        ),
-    ),
+    isUnblocked(tx),
     // An umbrella's work is in its sub-items (see umbrella.ts).
     notExists(
       tx
@@ -1385,7 +1491,7 @@ export async function findWork(
   options: { project?: string; limit?: number } = {},
 ): Promise<ItemSummary[]> {
   const rows = await tx
-    .select(baseItemColumns)
+    .select(itemColumns(tx))
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(
@@ -1418,7 +1524,7 @@ export async function myWork(
   agent: string,
 ): Promise<ItemSummary[]> {
   const rows = await tx
-    .select(baseItemColumns)
+    .select(itemColumns(tx))
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(eq(items.claimedBy, agent))
@@ -1433,7 +1539,7 @@ export async function heldItems(
   options: { project?: string } = {},
 ): Promise<ItemSummary[]> {
   const rows = await tx
-    .select(baseItemColumns)
+    .select(itemColumns(tx))
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(
@@ -1471,7 +1577,7 @@ export async function inProgressItems(tx: Executor): Promise<{
   groups: { status: ItemStatus; label: string; items: InProgressItem[] }[];
 }> {
   const rows = await tx
-    .select({ ...baseItemColumns, projectName: projects.name })
+    .select({ ...itemColumns(tx), projectName: projects.name })
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
     .where(inProgressWhere)
@@ -1502,35 +1608,35 @@ export async function inProgressCount(tx: Executor): Promise<number> {
   return row?.value ?? 0;
 }
 
-/** Not live, not held, and in a project that isn't archived. */
-export const isUnfinished = and(
-  ne(items.status, "live"),
-  isNull(items.holdKind),
-  isNull(projects.archivedAt),
-);
-
-export const manualWhere = and(eq(items.owner, true), isUnfinished);
-
 export type ManualItem = ItemSummary & {
   projectName: string;
   /** Unfinished tickets that wait for this one. */
   blocks: { key: string; title: string }[];
   /** Other tickets it is linked to: usually the work that needed it. */
   related: { key: string; title: string }[];
+  /** Unfinished tickets this one waits for. */
+  blockedBy: Blocker[];
+  /** Its `readyOn`, until that day starts. */
+  dayToCome: string | null;
 };
 
 /**
  * TT-35: everything waiting for the owner to do by hand, across all
- * non-archived projects and whatever the stage. Tickets that hold up other
- * work come first, then by priority, then the longest waiting.
+ * non-archived projects and whatever the stage. The ready ones come first:
+ * those that hold up other work, then by priority, then the longest waiting.
+ * Then the later ones (TT-93), in laterOrder.
  */
 export async function manualItems(tx: Executor): Promise<ManualItem[]> {
   const rows = await tx
-    .select({ ...baseItemColumns, projectName: projects.name })
+    .select({
+      ...itemColumns(tx),
+      projectName: projects.name,
+      dayToCome: dayToCome(),
+    })
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
-    .where(manualWhere)
-    .orderBy(asc(PRIORITY_ORDER), asc(items.createdAt));
+    .where(isManual)
+    .orderBy(...laterOrder());
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
   const links = await tx
@@ -1581,25 +1687,35 @@ export async function manualItems(tx: Executor): Promise<ManualItem[]> {
     }
     return { blocks, related };
   };
-  const names = new Map(rows.map((row) => [row.id, row.projectName]));
-  const all = (await summarize(tx, rows)).map((item) => ({
-    ...item,
-    projectName: names.get(item.id) ?? item.projectKey,
-    ...linked(item.id),
-  }));
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const blockers = await openBlockers(tx, ids);
+  const all = (await summarize(tx, rows)).map((item) => {
+    const row = rowById.get(item.id);
+    if (!row) throw new Error(`manualItems: no row for ${item.key}`);
+    return {
+      ...item,
+      projectName: row.projectName,
+      dayToCome: row.dayToCome,
+      blockedBy: blockers.get(item.id) ?? [],
+      ...linked(item.id),
+    };
+  });
+  // No ready ticket has a day to come, so these are in manualOrder.
+  const ready = all.filter((item) => item.ready);
   return [
-    ...all.filter((item) => item.blocks.length > 0),
-    ...all.filter((item) => item.blocks.length === 0),
+    ...ready.filter((item) => item.blocks.length > 0),
+    ...ready.filter((item) => item.blocks.length === 0),
+    ...all.filter((item) => !item.ready),
   ];
 }
 
-/** How many tickets the Manual page lists, for the sidebar badge. */
+/** How many tickets the owner can do now, for the sidebar badge. */
 export async function manualCount(tx: Executor): Promise<number> {
   const [row] = await tx
     .select({ value: count() })
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
-    .where(manualWhere);
+    .where(manualWhere(tx, true));
   return row?.value ?? 0;
 }
 
@@ -1642,7 +1758,7 @@ export async function inbox(
 ): Promise<InboxProject[]> {
   const rows = await tx
     .select({
-      ...baseItemColumns,
+      ...itemColumns(tx),
       projectName: projects.name,
       merged: isReadyToDeploy,
     })

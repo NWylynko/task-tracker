@@ -10,7 +10,7 @@ import path from "node:path";
  */
 
 export const SKILL_NAME = "task-tracker";
-export const SKILL_VERSION = "1.16.0";
+export const SKILL_VERSION = "1.17.0";
 
 let cached: string | undefined;
 
@@ -73,6 +73,10 @@ export const INSTRUCTION_RULES: readonly { rule: string; guide: string }[] = [
   {
     rule: "Record every step only the owner can do (accounts, secrets, money, physical steps) as its own ticket: create_item with owner: true, then link_items to the ticket that needs it (blocks if it can't merge or go live without it, else related). Don't leave it as a note, and never write a secret's value. Don't work on the owner's tickets.",
     guide: "**Manual tasks are the owner's.**",
+  },
+  {
+    rule: "Leave an owner's ticket ready only when the owner can do all of it right now. Otherwise link its blocker (blocks), or set waitingFor (a few words) or readyOn (a day). Set waitingFor too when the owner's part is done and an agent has to check it. Don't park a ticket for these reasons.",
+    guide: "**Ready or later.**",
   },
   {
     rule: "answer_question only relays the owner's own words from the current conversation. Withdraw your own questions (withdraw_question) when you find the answer yourself.",

@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.16.0
+version: 1.17.0
 ---
 
 # Working in the task tracker
@@ -232,6 +232,31 @@ owner's, mark it with `triage_item` or `update_item` (`owner: true`), which
 also releases any claim. Set `owner: false` only when the owner says an agent
 should do it. `search_items` with `owner: true` lists them.
 
+**Ready or later.** The owner sees a manual task as something to do now, so
+make one ready only when the owner can do **all of it right now**. Otherwise
+say what it waits for:
+
+- **another ticket**: `link_items` with `blocks`, from that ticket to the
+  owner's. It is over when the blocker is done, by the rule above. If the owner
+  needs the blocker live, not only merged, set `waitingFor` too;
+- **something without a ticket**: `waitingFor`, a few words that finish "Waits
+  for …" ("the first backup is checked"). Clear it with `null` when that has
+  happened: nothing else does;
+- **a day**: `readyOn` (`2026-12-30`). It is over when that day starts in the
+  owner's time zone.
+
+`create_item`, `triage_item` and `update_item` take both fields, on the owner's
+tickets only. The ticket is later until every reason is over, then it turns
+ready by itself: `ready` in `get_item` says which it is, and `search_items` with
+`ready: true` or `ready: false` lists them.
+
+- **When the owner has done their part and an agent has to check it**, set
+  `waitingFor` to that check.
+- **Don't park a ticket for any of these reasons.** Parking is for work that may
+  never be needed.
+- **Put nothing private in `waitingFor`**: `/api/overview` shows it to another
+  program.
+
 ## 6. Work records
 
 A work record is one branch (and its PR) on a ticket. With `record_work`:
@@ -359,6 +384,8 @@ lifted (`lift_hold`). A hold needs a reason and releases any claim.
 - **Park** (`hold_item`, `kind: "parked"`) when work is blocked by something
   outside the tracker (waiting on a vendor, an outage, a decision elsewhere).
   You may park a ticket you have claimed; otherwise suggest it to the owner.
+  An owner's ticket that only has to wait isn't parked: see "Ready or later" in
+  section 5.
 - **Cancel** (`kind: "canceled"`) when the work shouldn't happen. Suggest it
   to the owner rather than doing it yourself, except for clear duplicates,
   which you cancel with `duplicateOf`. That is refused when the other ticket
@@ -402,6 +429,9 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.17.0**: an owner's ticket is ready or later. Set `waitingFor` or `readyOn`,
+  or link a blocker, instead of parking it; `search_items` filters by `ready`
+  (section 5).
 - **1.16.0**: one branch or PR can be on every ticket it finishes, and
   `remove_work` takes it off a wrong one (section 6). A `get_stack` node now has
   `items` instead of `item`, and `stackedOn` and `stackedBy` in `get_item` have

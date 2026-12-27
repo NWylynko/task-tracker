@@ -435,6 +435,7 @@ Outline:
 | `OVERVIEW_TOKEN`                         | Optional secret: the login for `GET /api/overview`, and only that                             |
 | `BETTER_AUTH_SECRET`                     | Secret, used to sign OAuth state                                                              |
 | `OWNER_NAME`                             | Display name                                                                                  |
+| `OWNER_TIME_ZONE`                        | Default `America/Toronto`. When a day starts for the owner                                    |
 | `CLAIM_STALE_HOURS`                      | Default 4                                                                                     |
 | `MCP_EXTRA_REDIRECT_URIS`                | Optional                                                                                      |
 | `AUTH_DEV_BYPASS`, `DEV_OWNER_EMAIL`     | Local development only                                                                        |

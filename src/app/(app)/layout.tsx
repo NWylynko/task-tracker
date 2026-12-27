@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getViewer, pageMarker } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { attachmentSettings } from "@/server/domain/attachments";
+import { untilTomorrow } from "@/server/domain/owner-day";
 import { listProjects } from "@/server/domain/queries";
 import { env } from "@/server/env";
 
@@ -35,7 +36,9 @@ async function Palette() {
 
 async function Live() {
   await getViewer();
-  return <LiveUpdates marker={await pageMarker()} />;
+  return (
+    <LiveUpdates marker={await pageMarker()} tomorrow={await untilTomorrow()} />
+  );
 }
 
 export default function AppLayout({ children }: { children: ReactNode }) {

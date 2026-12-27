@@ -22,6 +22,9 @@ export const STARTER_APP_PORT = Number(
   process.env.E2E_STARTER_APP_PORT ?? 3104,
 );
 export const STARTER_APP_URL = `http://127.0.0.1:${String(STARTER_APP_PORT)}`;
+/** The server that owner-ready.spec.ts starts, with a database of its own. */
+export const READY_PORT = Number(process.env.E2E_READY_PORT ?? 3105);
+export const READY_URL = `http://127.0.0.1:${String(READY_PORT)}`;
 export const OWNER_EMAIL = "owner@example.com";
 export const DATABASE_URL =
   process.env.E2E_DATABASE_URL ??

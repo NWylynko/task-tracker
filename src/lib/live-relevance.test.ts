@@ -52,6 +52,13 @@ describe("affectsPage", () => {
     }
   });
 
+  it("refreshes every page when an owner's ticket may have become ready (TT-93)", () => {
+    // A blocker is merged, a `blocks` link comes or goes, a ticket is new.
+    for (const change of ["work", "relation", "created"])
+      for (const path of ["/", "/projects/APP", "/APP-4", "/settings"])
+        expect(affectsPage({ ...otherProject, change }, path)).toBe(true);
+  });
+
   it("refreshes everything when labels change", () => {
     expect(affectsPage({ type: "labels" }, "/APP-4")).toBe(true);
     expect(affectsPage({ type: "labels" }, "/settings")).toBe(true);

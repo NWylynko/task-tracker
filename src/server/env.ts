@@ -86,6 +86,21 @@ const schema = z
       .string()
       .min(32, "use at least 32 random characters (openssl rand -base64 32)"),
     OWNER_NAME: z.string().min(1).default("Owner"),
+    /** Decides when a day starts for the owner (TT-93). */
+    OWNER_TIME_ZONE: z
+      .string()
+      .refine((zone) => {
+        try {
+          // Postgres reads an offset such as +05:00 the other way round.
+          return (
+            /^[A-Za-z]/.test(zone) &&
+            Boolean(new Intl.DateTimeFormat("en", { timeZone: zone }))
+          );
+        } catch {
+          return false;
+        }
+      }, "a time zone's name, such as America/Toronto")
+      .default("America/Toronto"),
     CLAIM_STALE_HOURS: z.coerce.number().positive().default(4),
     MCP_EXTRA_REDIRECT_URIS: commaList,
     AUTH_DEV_BYPASS: booleanFlag,

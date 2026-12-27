@@ -16,6 +16,7 @@ import {
   STATUS_META,
   TYPE_META,
 } from "@/lib/display";
+import { OwnerWaits } from "@/components/item/owner-waits";
 import { ItemPicker } from "@/components/item-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -59,7 +60,7 @@ type Move = {
   reason?: string | undefined;
 };
 
-function Row({
+export function Row({
   label,
   children,
 }: {
@@ -140,6 +141,8 @@ export function Properties({
   allLabels,
   parent,
   owner,
+  waitingFor,
+  readyOn,
   ownerName,
 }: {
   itemKey: string;
@@ -155,6 +158,8 @@ export function Properties({
   parent: { key: string; title: string; status: ItemStatus } | null;
   /** Whether it is the owner's to do by hand. */
   owner: boolean;
+  waitingFor: string | null;
+  readyOn: string | null;
   ownerName: string;
 }) {
   const { pending, run } = useAction();
@@ -241,6 +246,15 @@ export function Properties({
           <span className="truncate">{ownerName}&apos;s to do</span>
         </label>
       </Row>
+      {owner ? (
+        // A change from elsewhere starts the form anew.
+        <OwnerWaits
+          key={JSON.stringify([readyOn, waitingFor])}
+          itemKey={itemKey}
+          readyOn={readyOn}
+          waitingFor={waitingFor}
+        />
+      ) : null}
       <Row label="Labels">
         <LabelPicker itemKey={itemKey} labels={labels} allLabels={allLabels} />
       </Row>

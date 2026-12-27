@@ -23,15 +23,21 @@ A reader (the review agent's Cloudflare service token) sees every page and must 
 - **Call `getOwner()` by default.** It refuses a reader. Server Actions get it through `run()`, uploads through `ownerRoute()`.
 - **`getViewer()` and `runReadOnly()` let a reader in.** Use them only where nothing is written and nothing returned is a secret or a usable token.
 - **A new route under `/api`** is closed to a reader until it is listed in `src/server/auth/reader.ts`.
-- **`/api/overview` has a login of its own,** `OVERVIEW_TOKEN`, which opens nothing else. Its answer goes to another program, so add nothing private to it: no descriptions, comments, attachments, sessions or email addresses.
+- **`/api/overview` has a login of its own,** `OVERVIEW_TOKEN`, which opens nothing else. Its answer goes to another program, so add nothing private to it: no descriptions, comments, attachments, sessions or email addresses. `waitingFor` is the one free text in it besides titles and questions.
 - **A new read-only action** also goes in `OPEN_TO_A_READER` in `tests/e2e/review-agent.spec.ts`, which calls every action in the build as a reader.
+
+## The owner's tickets: ready or later
+
+- **`manualWhere()` in `src/server/domain/queries.ts` is the one rule** for what the owner can do now. The Manual page, its badge, `search_items` and `/api/overview` use it. Don't write a second one.
+- **Postgres works out the owner's day** (`src/server/domain/owner-day.ts`) from its own clock and `OWNER_TIME_ZONE`, so daylight saving needs no code here. Tests set that clock with `tests/support/fake-clock.ts`.
 
 ## Live updates
 
-A page and its event stream each carry a change marker (`src/server/realtime/change-marker.ts`): how far the database was. If they differ when the stream opens, the page may have missed a change and refreshes once.
+A page and its event stream each carry a change marker (`src/server/realtime/change-marker.ts`): the owner's day and how far the database was. If they differ when the stream opens, the page may have missed a change and refreshes once.
 
 - **Await `getViewer()` before a page reads anything.** It takes the page's marker, which has to come before every read.
 - **Write through `mutation()` and emit an event.** The marker only covers the moment before the stream opens. After that the page hears of events alone.
+- **A day that starts sends no event.** `LiveUpdates` has one timer, to the owner's next midnight. It is the only one for this.
 - **`affectsPage()` also decides about pages that aren't open.** Next.js keeps the pages you leave and shows them again on Back and Forward. `src/lib/kept-pages.ts` refreshes one only if a change since then affects it, so a page that shows something new must be told there.
 
 ## Starting agents
