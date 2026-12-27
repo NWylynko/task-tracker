@@ -44,6 +44,22 @@ function commit(subject: string, files: Record<string, string> = {}) {
   return git("rev-parse", "HEAD");
 }
 
+/** A `date` whose clock stands still at `now`, in UTC. It still calculates. */
+function clockAt(now: string) {
+  const bin = path.join(outside, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    path.join(bin, "date"),
+    `#!/bin/sh
+export PATH="\${PATH#*:}"
+case " $* " in *" -d "*) exec date "$@" ;; esac
+exec date -d '${now} UTC' "$@"
+`,
+    { mode: 0o755 },
+  );
+  return { PATH: `${bin}:${process.env.PATH ?? ""}` };
+}
+
 function pick(overrides: Record<string, string> = {}) {
   const output = path.join(outside, "output");
   const summary = path.join(outside, "summary");
@@ -61,6 +77,7 @@ function pick(overrides: Record<string, string> = {}) {
       GITHUB_OUTPUT: output,
       GITHUB_STEP_SUMMARY: summary,
       REASON: "",
+      PLANNED_WINDOW: "", // What GitHub gives a scheduled run.
       ...overrides,
     },
   });
@@ -89,6 +106,14 @@ afterEach(() => {
   rmSync(repo, { recursive: true });
   rmSync(outside, { recursive: true });
 });
+
+/** GitHub gives a run by hand both inputs, also the one left out. */
+const BY_HAND = {
+  GITHUB_EVENT_NAME: "workflow_dispatch",
+  PLANNED_WINDOW: "false",
+};
+const PLANNED = { ...BY_HAND, PLANNED_WINDOW: "true" };
+const SCHEDULED = { GITHUB_EVENT_NAME: "schedule" };
 
 describe("a release", () => {
   it("lists what changed since the last one, for whoever deploys it", () => {
@@ -166,24 +191,27 @@ TT-7, TT-8
 
   it("is skipped when nothing changed, also when it is urgent", () => {
     git("tag", "release-2026-01-01-0515");
-    for (const run of [
-      pick(),
-      pick({ GITHUB_EVENT_NAME: "workflow_dispatch", REASON: "It is down" }),
-    ]) {
+    for (const run of [pick(), pick({ ...BY_HAND, REASON: "It is down" })]) {
       expect(run.status).toBe(0);
       expect(run.name).toBeUndefined();
       expect(run.summary).toContain("Nothing to release");
     }
   });
 
-  it("gives its reason when someone runs it by hand, and needs one", () => {
-    const byHand = { GITHUB_EVENT_NAME: "workflow_dispatch" };
-    const urgent = pick({ ...byHand, REASON: "Agents can't sign in" });
+  it("by hand is a planned window or urgent, never neither or both", () => {
+    const urgent = pick({ ...BY_HAND, REASON: "Agents can't sign in" });
     expect(urgent.notes).toContain("**Urgent:** Agents can't sign in\n");
 
-    const silent = pick({ ...byHand, REASON: "  " });
-    expect(silent.status).toBe(1);
-    expect(silent.name).toBeUndefined();
+    for (const inputs of [
+      { REASON: "" },
+      { REASON: "  " },
+      { REASON: "Agents can't sign in", PLANNED_WINDOW: "true" },
+    ]) {
+      const refused = pick({ ...BY_HAND, ...inputs });
+      expect(refused.status).toBe(1);
+      expect(refused.name).toBeUndefined();
+      expect(refused.summary).toContain("either planned-window or a reason");
+    }
   });
 
   it("is refused for another branch, and for a commit before the last one", () => {
@@ -198,6 +226,108 @@ TT-7, TT-8
     expect(rerun.status).toBe(1);
     expect(rerun.name).toBeUndefined();
   });
+});
+
+/** The windows of one day, from the cron line in release.yml. */
+function scheduledWindows() {
+  const workflow = readFileSync(
+    path.join(root, ".github/workflows/release.yml"),
+    "utf8",
+  );
+  const cron = /- cron: "(\d+) ([\d,]+) \* \* \*"/.exec(workflow);
+  if (!cron) throw new Error("release.yml has no cron line of daily times");
+  const [, minute, hours = ""] = cron;
+  const starts = hours
+    .split(",")
+    .map((hour) => Date.UTC(2026, 0, 2, Number(hour), Number(minute)));
+  const text = (time: number) =>
+    new Date(time).toISOString().slice(0, 16).replace("T", " ");
+  return starts.map((start, index) => {
+    const end = starts[index + 1] ?? (starts[0] ?? 0) + 24 * 60 * 60 * 1000;
+    return {
+      start: text(start),
+      end: text(end),
+      lastMinute: text(end - 60_000),
+    };
+  });
+}
+
+describe("a release window", () => {
+  function expectNoSecondRelease(run: ReturnType<typeof pick>) {
+    expect(run.status).toBe(0);
+    expect(run.name).toBeUndefined();
+    expect(run.summary).toContain("Nothing to release");
+    expect(run.summary).toContain("window");
+  }
+
+  it("started by hand releases new work, with a scheduled run's notes", () => {
+    git("tag", "release-2026-01-01-2315");
+    commit("New work");
+    const clock = clockAt("2026-01-02 05:15");
+    const planned = pick({ ...PLANNED, ...clock });
+    expect(planned.status).toBe(0);
+    expect(planned.name).toBe("release-2026-01-02-0515");
+    expect(planned.notes).toContain("- New work\n");
+    expect(planned.notes).not.toContain("Urgent");
+    expect(planned.notes).toBe(pick({ ...SCHEDULED, ...clock }).notes);
+  });
+
+  it("releases once, also with a merge between two starts", () => {
+    git("tag", "release-2026-01-02-0516");
+    const clock = clockAt("2026-01-02 11:14");
+    for (const start of [PLANNED, SCHEDULED]) {
+      const again = pick({ ...start, ...clock });
+      expect(again.status).toBe(0);
+      expect(again.name).toBeUndefined();
+    }
+    commit("Merged in between");
+    for (const start of [PLANNED, SCHEDULED]) {
+      expectNoSecondRelease(pick({ ...start, ...clock }));
+    }
+    const next = pick({ ...PLANNED, ...clockAt("2026-01-02 11:15") });
+    expect(next.name).toBe("release-2026-01-02-1115");
+  });
+
+  it("lasts past midnight, for a schedule that GitHub starts late", () => {
+    git("tag", "release-2025-12-31-2314");
+    commit("New work");
+    const clock = clockAt("2026-01-01 03:03");
+    const late = pick({ ...SCHEDULED, ...clock });
+    expect(late.name).toBe("release-2026-01-01-0303");
+
+    git("tag", "release-2025-12-31-2315");
+    commit("Merged in between");
+    expectNoSecondRelease(pick({ ...SCHEDULED, ...clock }));
+  });
+
+  it("doesn't hold up an urgent release, which then is the window's one", () => {
+    git("tag", "release-2026-01-02-0516");
+    commit("An urgent fix");
+    const clock = clockAt("2026-01-02 06:00");
+    const urgent = pick({ ...BY_HAND, ...clock, REASON: "It is down" });
+    expect(urgent.name).toBe("release-2026-01-02-0600");
+    expect(urgent.notes).toContain("**Urgent:** It is down\n");
+
+    git("tag", "release-2026-01-02-0600");
+    commit("Merged after it");
+    expectNoSecondRelease(
+      pick({ ...SCHEDULED, ...clockAt("2026-01-02 09:00") }),
+    );
+  });
+
+  // One release at each start: nothing until the minute before the next one.
+  it.each(scheduledWindows())(
+    "lasts from $start to $end, as in release.yml's schedule",
+    ({ start, end, lastMinute }) => {
+      git("tag", `release-${start.replace(" ", "-").replace(":", "")}`);
+      commit("Merged after it");
+      expectNoSecondRelease(pick({ ...PLANNED, ...clockAt(lastMinute) }));
+      const next = pick({ ...PLANNED, ...clockAt(end) });
+      expect(next.name).toBe(
+        `release-${end.replace(" ", "-").replace(":", "")}`,
+      );
+    },
+  );
 });
 
 describe("migrations", () => {
