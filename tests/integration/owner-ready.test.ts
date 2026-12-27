@@ -139,6 +139,7 @@ describe("an owner's ticket", () => {
       waitingFor: "a letter",
       readyOn: "2026-12-29",
       blockedBy: [blocker],
+      holdsUp: [],
     });
 
     // In review isn't enough for a blocker; with its branch merged it is.
@@ -202,23 +203,21 @@ describe("an owner's ticket", () => {
     }
   });
 
-  it("alone can wait, and its history says for what", async () => {
+  it("alone can have a day, and its history says what it waited for", async () => {
     const waits = { waitingFor: "the courier", readyOn: "2027-01-04" };
+    const { readyOn } = waits;
     const agents = await ticket("Write the copy", {
       owner: false,
       status: "triaged",
     });
-    const refusal = /only the owner's tickets can wait/i;
-    for (const [field, value] of Object.entries(waits)) {
-      const args = { [field]: value };
-      await expect(ticket("No", { owner: false, ...args })).rejects.toThrow(
+    const refusal = /only the owner's tickets can have a readyOn/i;
+    await expect(ticket("No", { owner: false, readyOn })).rejects.toThrow(
+      refusal,
+    );
+    for (const name of ["update_item", "triage_item"])
+      await expect(tool(name, { key: agents, readyOn })).rejects.toThrow(
         refusal,
       );
-      for (const name of ["update_item", "triage_item"])
-        await expect(tool(name, { key: agents, ...args })).rejects.toThrow(
-          refusal,
-        );
-    }
     await expect(
       tool("update_item", { key: agents, owner: true, readyOn: "2027-02-30" }),
     ).rejects.toThrow(/readyOn/);
@@ -235,7 +234,7 @@ describe("an owner's ticket", () => {
       ready: false,
     });
     await expect(
-      tool("update_item", { key: agents, owner: false, waitingFor: "more" }),
+      tool("update_item", { key: agents, owner: false, readyOn }),
     ).rejects.toThrow(refusal);
     await tool("update_item", { key: agents, owner: false });
     expect(await tool("get_item", { key: agents })).toMatchObject({
@@ -274,5 +273,93 @@ describe("an owner's ticket", () => {
     expect([later.total, later.shown.length]).toEqual([13, 12]);
     expect(later.shown[0]?.waitingFor).toMatch(/^line one word .*…$/);
     expect(later.shown[0]?.waitingFor).toHaveLength(160);
+  });
+});
+
+describe("an agent's ticket", () => {
+  it("says what it waits for, and can still be picked up", async () => {
+    const key = await ticket("Build the page", {
+      owner: false,
+      waitingFor: "the design",
+    });
+    const waits = async () => (await tool("get_item", { key })).waitingFor;
+    const findable = async () =>
+      ((await tool("find_work", {})).items as Args[]).map((item) => item.key);
+    expect(await waits()).toBe("the design");
+    expect(await findable()).toEqual([key]);
+    expect(await lists()).toEqual({ ready: [], later: [] });
+
+    // It stays through a claim, a release, moves and progress without it.
+    const builder = { key, agent: "builder" };
+    await tool("claim_item", { ...builder, start: true });
+    await tool("post_progress", { ...builder, body: "Started." });
+    expect(await waits()).toBe("the design");
+    await tool("post_progress", {
+      ...builder,
+      body: "Drew it myself.",
+      waitingFor: "the review",
+    });
+    await tool("release_item", builder);
+    await tool("move_item", { key, to: "todo" });
+    // Said again, though it is an agent's already: nothing is handed over.
+    await tool("update_item", { key, owner: false });
+    expect(await waits()).toBe("the review");
+    expect(await findable()).toEqual([key]);
+
+    // On a claimed ticket another agent may post, but not say this.
+    await tool("claim_item", builder);
+    const manager = { key, agent: "manager", body: "Merged it." };
+    await tool("post_progress", manager);
+    await expect(
+      tool("post_progress", { ...manager, waitingFor: null }),
+    ).rejects.toThrow(/claimed by builder/);
+    expect(await waits()).toBe("the review");
+    const { entries } = await tool("get_history", {
+      key,
+      include: ["progress"],
+    });
+    expect(entries, "nothing is posted when it is refused").toHaveLength(3);
+    await tool("post_progress", {
+      ...builder,
+      body: "Reviewed.",
+      waitingFor: null,
+    });
+    expect(await waits()).toBeNull();
+    await tool("release_item", builder);
+
+    // Handed over, either way, it starts without it, or with the new one.
+    await tool("update_item", { key, waitingFor: "a decision" });
+    await tool("update_item", { key, owner: true });
+    expect(await waits()).toBeNull();
+    expect((await lists()).ready).toEqual([key]);
+    await tool("update_item", { key, waitingFor: "a letter" });
+    expect((await lists()).later).toEqual([key]);
+    await tool("update_item", { key, owner: false });
+    expect(await waits()).toBeNull();
+    const both = { owner: true, waitingFor: "the courier" };
+    await tool("update_item", { key, ...both });
+    expect(await tool("get_item", { key })).toMatchObject(both);
+    await tool("update_item", { key, owner: false, waitingFor: "a test" });
+    expect(await waits()).toBe("a test");
+  });
+
+  it("waits for nothing once it is live, whoever's it is", async () => {
+    for (const owner of [true, false]) {
+      const key = await ticket("Ship it", { owner, waitingFor: "the deploy" });
+      await tool("move_item", { key, to: "live" });
+      expect((await tool("get_item", { key })).waitingFor).toBeNull();
+      const { entries } = await tool("get_history", {
+        key,
+        include: ["activity"],
+      });
+      expect(entries).toContainEqual(
+        expect.objectContaining({
+          kind: "updated",
+          data: { changes: { waitingFor: { from: "the deploy", to: null } } },
+        }),
+      );
+      await tool("move_item", { key, to: "todo" });
+      expect((await tool("get_item", { key })).waitingFor).toBeNull();
+    }
   });
 });

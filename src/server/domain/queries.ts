@@ -170,7 +170,7 @@ export const laterOrder = () => [
   ...manualOrder(),
 ];
 
-export type Blocker = { key: string; title: string };
+export type Blocker = { key: string; title: string; owner: boolean };
 
 /** What still blocks each of these tickets. */
 export async function openBlockers(
@@ -185,16 +185,50 @@ export async function openBlockers(
       number: blocker.number,
       projectKey: projects.key,
       title: blocker.title,
+      owner: blocker.owner,
     })
     .from(itemRelations)
     .innerJoin(blocker, eq(blocker.id, itemRelations.fromItemId))
     .innerJoin(projects, eq(projects.id, blocker.projectId))
     .where(and(inArray(itemRelations.toItemId, ids), stillBlocks(tx)))
     .orderBy(asc(itemRelations.createdAt));
-  for (const { itemId, projectKey, number, title } of rows)
+  for (const { itemId, projectKey, number, title, owner } of rows)
     found.set(itemId, [
       ...(found.get(itemId) ?? []),
-      { key: formatKey(projectKey, number), title },
+      { key: formatKey(projectKey, number), title, owner },
+    ]);
+  return found;
+}
+
+/** The keys of the unfinished tickets that each of these still blocks. */
+export async function heldUpBy(
+  tx: Executor,
+  ids: string[],
+): Promise<Map<string, string[]>> {
+  const found = new Map<string, string[]>();
+  if (ids.length === 0) return found;
+  const rows = await tx
+    .select({
+      blockerId: itemRelations.fromItemId,
+      number: items.number,
+      projectKey: projects.key,
+    })
+    .from(itemRelations)
+    .innerJoin(blocker, eq(blocker.id, itemRelations.fromItemId))
+    .innerJoin(items, eq(items.id, itemRelations.toItemId))
+    .innerJoin(projects, eq(projects.id, items.projectId))
+    .where(
+      and(
+        inArray(itemRelations.fromItemId, ids),
+        stillBlocks(tx),
+        isUnfinished,
+      ),
+    )
+    .orderBy(asc(itemRelations.createdAt));
+  for (const { blockerId, projectKey, number } of rows)
+    found.set(blockerId, [
+      ...(found.get(blockerId) ?? []),
+      formatKey(projectKey, number),
     ]);
   return found;
 }
@@ -451,7 +485,94 @@ async function ranksInStage(
   return new Map(places.map(({ id, place }) => [id, place]));
 }
 
-/** Loads labels, questions, work, sub-items and claim activity for rows. */
+/** The claim of each of these tickets that has one. */
+export async function claimsOf(
+  tx: Executor,
+  rows: Pick<
+    BaseRow,
+    | "id"
+    | "claimedBy"
+    | "claimedAt"
+    | "claimConnectionId"
+    | "claimSessionUrl"
+    | "claimSessionClaimedAt"
+  >[],
+): Promise<Map<string, ClaimInfo>> {
+  const ids = rows.map((row) => row.id);
+  const connectionIds = [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.claimConnectionId ? [row.claimConnectionId] : [],
+      ),
+    ),
+  ];
+  const [activityRows, commentRows, connectionRows] = await Promise.all([
+    tx
+      .select({
+        itemId: activity.itemId,
+        name: activity.actorName,
+        last: max(activity.createdAt),
+      })
+      .from(activity)
+      .where(
+        and(inArray(activity.itemId, ids), eq(activity.actorKind, "agent")),
+      )
+      .groupBy(activity.itemId, activity.actorName),
+    tx
+      .select({
+        itemId: comments.itemId,
+        name: comments.authorName,
+        last: max(comments.createdAt),
+      })
+      .from(comments)
+      .where(
+        and(inArray(comments.itemId, ids), eq(comments.authorKind, "agent")),
+      )
+      .groupBy(comments.itemId, comments.authorName),
+    connectionIds.length === 0
+      ? Promise.resolve([])
+      : tx
+          .select({ id: agentConnections.id, name: agentConnections.name })
+          .from(agentConnections)
+          .where(inArray(agentConnections.id, connectionIds)),
+  ]);
+  const lastActive = new Map<string, Date>();
+  for (const row of [...activityRows, ...commentRows]) {
+    if (!row.last) continue;
+    const key = `${row.itemId}\u0000${row.name}`;
+    const previous = lastActive.get(key);
+    if (!previous || previous < row.last) lastActive.set(key, row.last);
+  }
+  const connectionNames = new Map(
+    connectionRows.map((row) => [row.id, row.name]),
+  );
+  const staleMs = env().CLAIM_STALE_HOURS * 3_600_000;
+  const now = Date.now();
+
+  const claims = new Map<string, ClaimInfo>();
+  for (const row of rows) {
+    if (!row.claimedBy || !row.claimedAt) continue;
+    const activeAt = lastActive.get(`${row.id}\u0000${row.claimedBy}`);
+    const lastActiveAt =
+      activeAt && activeAt > row.claimedAt ? activeAt : row.claimedAt;
+    claims.set(row.id, {
+      agent: row.claimedBy,
+      at: row.claimedAt,
+      connectionName: row.claimConnectionId
+        ? (connectionNames.get(row.claimConnectionId) ?? null)
+        : null,
+      lastActiveAt,
+      stale: now - lastActiveAt.getTime() > staleMs,
+      sessionUrl:
+        row.claimSessionClaimedAt?.getTime() === row.claimedAt.getTime()
+          ? row.claimSessionUrl
+          : null,
+    });
+  }
+  return claims;
+}
+
+/** Loads labels, questions, work, sub-items and claims for rows. */
 async function summarize(
   tx: Executor,
   rows: BaseRow[],
@@ -466,9 +587,7 @@ async function summarize(
     workRows,
     childRows,
     parentRows,
-    activityRows,
-    commentRows,
-    connectionRows,
+    claims,
   ] = await Promise.all([
     ranksInStage(tx, rows),
     tx
@@ -520,43 +639,7 @@ async function summarize(
             .innerJoin(projects, eq(items.projectId, projects.id))
             .where(inArray(items.id, parentIds));
     })(),
-    tx
-      .select({
-        itemId: activity.itemId,
-        name: activity.actorName,
-        last: max(activity.createdAt),
-      })
-      .from(activity)
-      .where(
-        and(inArray(activity.itemId, ids), eq(activity.actorKind, "agent")),
-      )
-      .groupBy(activity.itemId, activity.actorName),
-    tx
-      .select({
-        itemId: comments.itemId,
-        name: comments.authorName,
-        last: max(comments.createdAt),
-      })
-      .from(comments)
-      .where(
-        and(inArray(comments.itemId, ids), eq(comments.authorKind, "agent")),
-      )
-      .groupBy(comments.itemId, comments.authorName),
-    (() => {
-      const connectionIds = [
-        ...new Set(
-          rows.flatMap((row) =>
-            row.claimConnectionId ? [row.claimConnectionId] : [],
-          ),
-        ),
-      ];
-      return connectionIds.length === 0
-        ? Promise.resolve([])
-        : tx
-            .select({ id: agentConnections.id, name: agentConnections.name })
-            .from(agentConnections)
-            .where(inArray(agentConnections.id, connectionIds));
-    })(),
+    claimsOf(tx, rows),
   ]);
 
   const group = <T extends { itemId: string }>(list: T[]) => {
@@ -578,39 +661,8 @@ async function summarize(
   const parentKeys = new Map(
     parentRows.map((row) => [row.id, formatKey(row.projectKey, row.number)]),
   );
-  const lastActive = new Map<string, Date>();
-  for (const row of [...activityRows, ...commentRows]) {
-    if (!row.last) continue;
-    const key = `${row.itemId}\u0000${row.name}`;
-    const previous = lastActive.get(key);
-    if (!previous || previous < row.last) lastActive.set(key, row.last);
-  }
-  const connectionNames = new Map(
-    connectionRows.map((row) => [row.id, row.name]),
-  );
-  const staleMs = env().CLAIM_STALE_HOURS * 3_600_000;
-  const now = Date.now();
 
   return rows.map((row) => {
-    let claim: ClaimInfo | null = null;
-    if (row.claimedBy && row.claimedAt) {
-      const activeAt = lastActive.get(`${row.id}\u0000${row.claimedBy}`);
-      const lastActiveAt =
-        activeAt && activeAt > row.claimedAt ? activeAt : row.claimedAt;
-      claim = {
-        agent: row.claimedBy,
-        at: row.claimedAt,
-        connectionName: row.claimConnectionId
-          ? (connectionNames.get(row.claimConnectionId) ?? null)
-          : null,
-        lastActiveAt,
-        stale: now - lastActiveAt.getTime() > staleMs,
-        sessionUrl:
-          row.claimSessionClaimedAt?.getTime() === row.claimedAt.getTime()
-            ? row.claimSessionUrl
-            : null,
-      };
-    }
     const children = childrenByParent.get(row.id);
     return {
       id: row.id,
@@ -632,7 +684,7 @@ async function summarize(
               by: row.heldByName,
             }
           : null,
-      claim,
+      claim: claims.get(row.id) ?? null,
       owner: row.owner ? env().OWNER_NAME : null,
       waitingFor: row.waitingFor,
       readyOn: row.readyOn,
@@ -668,7 +720,7 @@ export const isOpenQuestion = and(
 const hasOpenQuestion = sql<boolean>`exists (select 1 from ${questions}
   where ${questions.itemId} = ${items.id} and ${isOpenQuestion})`;
 
-const hasWorkIn = (state: WorkState) =>
+export const hasWorkIn = (state: WorkState) =>
   sql`exists (select 1 from ${workRecords}
     join ${workRecordItems} on ${workRecordItems.workRecordId} = ${workRecords.id}
     where ${workRecordItems.itemId} = ${items.id} and ${workRecords.state} = ${state})`;

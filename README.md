@@ -481,9 +481,9 @@ Deleting the PVC deletes the files, so keep a backup until you're sure.
 
 Another program in your cluster, such as a dashboard, can read the state of all
 projects as JSON: tickets per stage, open questions, what only you can do, what is
-being worked on and what went live. Set `OVERVIEW_TOKEN` to a new secret
-(`openssl rand -hex 32`) in the `task-tracker` Secret, restart the app, and call the
-Service inside the cluster:
+being worked on, by which agent and on which branches, and what went live. Set
+`OVERVIEW_TOKEN` to a new secret (`openssl rand -hex 32`) in the `task-tracker`
+Secret, restart the app, and call the Service inside the cluster:
 
 ```sh
 curl -H "Authorization: Bearer $OVERVIEW_TOKEN" http://tracker.internal/api/overview

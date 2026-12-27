@@ -179,7 +179,7 @@ export const items = pgTable(
     }),
     /** The owner's to do, by hand: agents skip it (TT-35). */
     owner: boolean().notNull().default(false),
-    /** What it waits for that isn't a ticket, in a few words (TT-93). */
+    /** What it waits for that isn't a ticket, in a few words (TT-93, TT-91). */
     waitingFor: text(),
     /** The day it can be done from, in the owner's time zone (TT-93). */
     readyOn: date({ mode: "string" }),

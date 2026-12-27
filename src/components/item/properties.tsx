@@ -16,7 +16,7 @@ import {
   STATUS_META,
   TYPE_META,
 } from "@/lib/display";
-import { OwnerWaits } from "@/components/item/owner-waits";
+import { AgentWaits, OwnerWaits } from "@/components/item/waits";
 import { ItemPicker } from "@/components/item-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -254,7 +254,9 @@ export function Properties({
           readyOn={readyOn}
           waitingFor={waitingFor}
         />
-      ) : null}
+      ) : waitingFor === null ? null : (
+        <AgentWaits itemKey={itemKey} waitingFor={waitingFor} />
+      )}
       <Row label="Labels">
         <LabelPicker itemKey={itemKey} labels={labels} allLabels={allLabels} />
       </Row>

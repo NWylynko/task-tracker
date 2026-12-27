@@ -3,7 +3,8 @@ import { comments, items, projects } from "@/server/db/schema";
 import { actorConnectionId, type Actor } from "./actor";
 import { DomainError, notFound } from "./errors";
 import { addCommentInput, editCommentInput, postProgressInput } from "./inputs";
-import { findItemId, lockItem, touchItem } from "./item-store";
+import { assertMayChange, findItemId, lockItem, touchItem } from "./item-store";
+import { applyUpdate } from "./items";
 import { mutation, parseInput } from "./mutation";
 import { workOf, workRef } from "./work";
 
@@ -43,7 +44,8 @@ export async function addComment(
 /**
  * A short progress update from the agent working the ticket, attached to the
  * branch/PR it is about. With no branch given, it attaches to the item's only
- * open work record, if there is exactly one.
+ * open work record, if there is exactly one. `waitingFor` edits the ticket, so
+ * it follows update_item's rule: not on another agent's claim.
  */
 export async function postProgress(
   actor: Actor,
@@ -55,6 +57,10 @@ export async function postProgress(
     // merge on another agent's claimed ticket, say. Moves and claims stay
     // with the claimant.
     const item = await lockItem(ctx.tx, input.key);
+    if (input.waitingFor !== undefined) {
+      assertMayChange(item, actor);
+      await applyUpdate(ctx, actor, item, { waitingFor: input.waitingFor });
+    }
     const records = await workOf(ctx.tx, [item.id]);
     let record: (typeof records)[number] | undefined;
     if (input.branch) {

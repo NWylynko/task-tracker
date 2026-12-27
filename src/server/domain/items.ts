@@ -68,17 +68,14 @@ function itemChanged(ctx: MutationContext, item: ItemRef, change: string) {
   });
 }
 
-/** Only the owner's tickets wait for something or have a day (TT-93). */
-function assertMayWait(
-  owner: boolean,
-  input: { waitingFor?: string | null; readyOn?: string | null },
-) {
-  if (owner || (!input.waitingFor && !input.readyOn)) return;
+/** Only the owner's tickets have a day (TT-93). */
+function assertMayHaveDay(owner: boolean, readyOn?: string | null) {
+  if (owner || !readyOn) return;
   throw new DomainError(
     "invalid",
-    "Only the owner's tickets can wait with waitingFor or readyOn, and this one is for agents.",
+    "Only the owner's tickets can have a readyOn, and this one is for agents.",
     {
-      hint: "Leave them out, or pass owner: true if only the owner can do it. An agent's ticket waits for another one with link_items (blocks).",
+      hint: "Leave it out, or pass owner: true if only the owner can do it. Say what an agent's ticket waits for in waitingFor.",
     },
   );
 }
@@ -91,7 +88,7 @@ async function insertItem(
   input: z.infer<typeof createItemInput> & { parentId?: string | null },
 ): Promise<ItemRef & { id: string }> {
   const { tx } = ctx;
-  assertMayWait(input.owner ?? false, input);
+  assertMayHaveDay(input.owner ?? false, input.readyOn);
   let parentId = input.parentId ?? null;
   if (input.parent) {
     parentId = (await findItemId(tx, input.parent)).id;
@@ -198,19 +195,23 @@ async function assertNoParentCycle(
 
 type FieldUpdate = Omit<z.infer<typeof updateItemInput>, "key" | "ifRevision">;
 
-async function applyUpdate(
+export async function applyUpdate(
   ctx: MutationContext,
   actor: Actor,
   item: LockedItem,
   fields: FieldUpdate,
 ): Promise<{ item: LockedItem; changed: boolean }> {
   const { tx } = ctx;
-  assertMayWait(fields.owner ?? item.owner, fields);
-  // What the owner's ticket waited for is nothing to the agents.
-  const input =
-    fields.owner === false
-      ? { ...fields, waitingFor: null, readyOn: null }
-      : fields;
+  assertMayHaveDay(fields.owner ?? item.owner, fields.readyOn);
+  // What it waited for is nothing to whoever gets it now.
+  const handedOver = fields.owner !== undefined && fields.owner !== item.owner;
+  const input = handedOver
+    ? {
+        ...fields,
+        waitingFor: fields.waitingFor ?? null,
+        readyOn: fields.readyOn ?? null,
+      }
+    : fields;
   const changes: Record<string, { from: unknown; to: unknown }> = {};
   const patch: Partial<typeof items.$inferInsert> = {};
   for (const field of [
@@ -375,6 +376,9 @@ async function applyMove(
     ...(note ? { note } : {}),
     ...(unclaimed ? { unclaimed: true } : {}),
   });
+  if (to === "live")
+    updated = (await applyUpdate(ctx, actor, updated, { waitingFor: null }))
+      .item;
   itemChanged(ctx, item, "moved");
   ctx.emit({ type: "project", projectKey: item.projectKey });
   if (effect === "claim" && actor.kind === "agent") {

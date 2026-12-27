@@ -52,6 +52,7 @@ test("the overview token reads the overview and opens nothing else", async () =>
     "live",
     "questions",
     "stages",
+    "tickets",
     "yours",
   ]);
   expect(overview.stages).toContainEqual({
@@ -67,6 +68,15 @@ test("the overview token reads the overview and opens nothing else", async () =>
     by: null,
     since: expect.any(Number) as unknown,
   });
+  const { tickets } = overview as { tickets: { shown: unknown[] } };
+  expect(tickets.shown).toContainEqual(
+    expect.objectContaining({
+      key,
+      stage: "in_pr",
+      claim: null,
+      work: [expect.objectContaining({ repo: "acme/web", state: "open" })],
+    }),
+  );
 
   for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
     const write = await fetch(OVERVIEW_URL, {

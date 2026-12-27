@@ -211,7 +211,7 @@ test("the owner puts a ticket off and takes it back, on a phone", async ({
   await page.goto(`${READY_URL}/manual`);
   await expect.poll(() => keysIn(page, "Manual tasks")).toContain("PHONE-1");
 
-  // Back with the agents, it can't wait.
+  // Back with the agents, it has no day.
   await page.goto(`${READY_URL}/PHONE-1`);
   await page.getByRole("checkbox", { name: "Owner's to do" }).click();
   await expect(day).toHaveCount(0);

@@ -10,7 +10,7 @@ import path from "node:path";
  */
 
 export const SKILL_NAME = "task-tracker";
-export const SKILL_VERSION = "1.17.0";
+export const SKILL_VERSION = "1.18.0";
 
 let cached: string | undefined;
 
@@ -65,6 +65,10 @@ export const INSTRUCTION_RULES: readonly { rule: string; guide: string }[] = [
   {
     rule: "Post short progress updates (post_progress, 1–3 lines) when you start, on each push or CI result, when the PR opens, after review, and at least every 30 minutes of active work. Use add_comment for discussion.",
     guide: "**at least every 30 minutes of active work**",
+  },
+  {
+    rule: "When your ticket waits for something that isn't a ticket, say so in a few words with waitingFor (in post_progress or update_item), nothing private, and clear it with null once it is over.",
+    guide: "**Say what your ticket waits for**",
   },
   {
     rule: "Park and Cancel are holds (hold_item / lift_hold): they freeze the stage, and held items can't be moved or claimed. Park your own claimed ticket when blocked outside the tracker; suggest cancels to the owner.",

@@ -153,7 +153,7 @@ export const updateLabelInput = z.object({
 export const waitingForSchema = titleSchema
   .nullable()
   .describe(
-    "Only on the owner's tickets: what it waits for that isn't a ticket, in a few words, such as 'the first backup is checked'. Nothing private: /api/overview shows it. null clears it",
+    "What it waits for that isn't a ticket, in a few words, such as 'the first backup is checked'. On an agent's ticket it only informs; one of the owner's isn't ready until it is cleared. Nothing private: /api/overview shows it. Stays until changed; null clears it, and so does going live",
   );
 export const readyOnSchema = z.iso
   .date({ error: "Use a day like 2026-12-30" })
@@ -437,6 +437,7 @@ export const postProgressInput = z.object({
     .describe(
       "The branch this update is about (must be recorded with record_work)",
     ),
+  waitingFor: waitingForSchema.optional(),
 });
 
 export const editCommentInput = z.object({
