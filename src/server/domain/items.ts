@@ -68,6 +68,21 @@ function itemChanged(ctx: MutationContext, item: ItemRef, change: string) {
   });
 }
 
+/** Only the owner's tickets wait for something or have a day (TT-93). */
+function assertMayWait(
+  owner: boolean,
+  input: { waitingFor?: string | null; readyOn?: string | null },
+) {
+  if (owner || (!input.waitingFor && !input.readyOn)) return;
+  throw new DomainError(
+    "invalid",
+    "Only the owner's tickets can wait with waitingFor or readyOn, and this one is for agents.",
+    {
+      hint: "Leave them out, or pass owner: true if only the owner can do it. An agent's ticket waits for another one with link_items (blocks).",
+    },
+  );
+}
+
 /* ------------------------------------------------------------------ create */
 
 async function insertItem(
@@ -76,6 +91,7 @@ async function insertItem(
   input: z.infer<typeof createItemInput> & { parentId?: string | null },
 ): Promise<ItemRef & { id: string }> {
   const { tx } = ctx;
+  assertMayWait(input.owner ?? false, input);
   let parentId = input.parentId ?? null;
   if (input.parent) {
     parentId = (await findItemId(tx, input.parent)).id;
@@ -115,6 +131,8 @@ async function insertItem(
       status: input.status ?? "backlog",
       parentId,
       owner: input.owner ?? false,
+      waitingFor: input.waitingFor ?? null,
+      readyOn: input.readyOn ?? null,
       // At the bottom of the project, so of its stage too.
       ...(allocated.ordering === "rank"
         ? { rank: bottomRank(allocated.id) }
@@ -136,6 +154,8 @@ async function insertItem(
     status: input.status ?? "backlog",
     ...(input.parent ? { parent: input.parent } : {}),
     ...(input.owner ? { owner: true } : {}),
+    ...(input.waitingFor ? { waitingFor: input.waitingFor } : {}),
+    ...(input.readyOn ? { readyOn: input.readyOn } : {}),
   });
   itemChanged(ctx, ref, "created");
   ctx.emit({ type: "project", projectKey: input.project });
@@ -182,9 +202,15 @@ async function applyUpdate(
   ctx: MutationContext,
   actor: Actor,
   item: LockedItem,
-  input: FieldUpdate,
+  fields: FieldUpdate,
 ): Promise<{ item: LockedItem; changed: boolean }> {
   const { tx } = ctx;
+  assertMayWait(fields.owner ?? item.owner, fields);
+  // What the owner's ticket waited for is nothing to the agents.
+  const input =
+    fields.owner === false
+      ? { ...fields, waitingFor: null, readyOn: null }
+      : fields;
   const changes: Record<string, { from: unknown; to: unknown }> = {};
   const patch: Partial<typeof items.$inferInsert> = {};
   for (const field of [
@@ -193,6 +219,8 @@ async function applyUpdate(
     "type",
     "priority",
     "owner",
+    "waitingFor",
+    "readyOn",
   ] as const) {
     const next = input[field];
     if (next !== undefined && next !== item[field]) {
@@ -666,6 +694,10 @@ export async function triageItem(
         ...(input.priority !== undefined ? { priority: input.priority } : {}),
         ...(input.labels !== undefined ? { labels: input.labels } : {}),
         ...(input.owner !== undefined ? { owner: input.owner } : {}),
+        ...(input.waitingFor !== undefined
+          ? { waitingFor: input.waitingFor }
+          : {}),
+        ...(input.readyOn !== undefined ? { readyOn: input.readyOn } : {}),
       })
     ).item;
     const asked = input.questions?.length

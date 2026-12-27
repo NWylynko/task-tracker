@@ -279,7 +279,9 @@ test("a page is rendered again only if something was saved, and keeps what is ty
     window.scrollTo(0, 300);
   });
 
-  const rendered = /marker\W+(\d+:\d+:[\d,]*)/.exec(await tab.content())?.[1];
+  const rendered = /marker\W+(\d{4}-\d\d-\d\d \d+:\d+:[\d,]*)/.exec(
+    await tab.content(),
+  )?.[1];
   if (!rendered) throw new Error("the page has no marker");
   ready(rendered);
   // The answer ends, so the browser connects again a second later. By then a

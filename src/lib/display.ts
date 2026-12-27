@@ -59,6 +59,17 @@ export const STATUS_META: Record<
   },
 };
 
+/** A day without a time, like "2026-12-30", as "Wed, Dec 30, 2026". */
+export function formatDay(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export const PRIORITY_META: Record<
   ItemPriority,
   { label: string; icon: LucideIcon; className: string }

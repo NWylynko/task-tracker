@@ -150,6 +150,18 @@ export const updateLabelInput = z.object({
 
 /* ------------------------------------------------------------------ items */
 
+export const waitingForSchema = titleSchema
+  .nullable()
+  .describe(
+    "Only on the owner's tickets: what it waits for that isn't a ticket, in a few words, such as 'the first backup is checked'. Nothing private: /api/overview shows it. null clears it",
+  );
+export const readyOnSchema = z.iso
+  .date({ error: "Use a day like 2026-12-30" })
+  .nullable()
+  .describe(
+    "Only on the owner's tickets: the day the owner can do it from, like 2026-12-30, in the owner's time zone. null clears it",
+  );
+
 export const createItemInput = z.object({
   project: projectKeySchema,
   title: titleSchema,
@@ -171,6 +183,8 @@ export const createItemInput = z.object({
     .describe(
       "true: only the owner can do this by hand (accounts, secrets, money, physical steps), so agents skip it",
     ),
+  waitingFor: waitingForSchema.optional(),
+  readyOn: readyOnSchema.optional(),
   labels: z.array(labelNameSchema).max(20).optional(),
 });
 
@@ -198,6 +212,8 @@ export const updateItemInput = z.object({
     .describe(
       "true marks it as the owner's to do by hand, so agents skip it (and releases any claim); false hands it back to agents. Unmark only when the owner says so",
     ),
+  waitingFor: waitingForSchema.optional(),
+  readyOn: readyOnSchema.optional(),
   labels: z
     .array(labelNameSchema)
     .max(20)
@@ -442,6 +458,8 @@ export const triageItemInput = z.object({
     .describe(
       "true marks it as the owner's to do by hand, so agents skip it (and releases any claim); false hands it back to agents. Unmark only when the owner says so",
     ),
+  waitingFor: waitingForSchema.optional(),
+  readyOn: readyOnSchema.optional(),
   labels: z.array(labelNameSchema).max(20).optional(),
   questions: z
     .array(questionSchema)
@@ -495,6 +513,12 @@ export const itemFiltersSchema = z.object({
     .optional()
     .describe(
       "true: only the owner's manual tasks; false: only agents' tickets",
+    ),
+  ready: z
+    .boolean()
+    .optional()
+    .describe(
+      "true: only the owner's tickets the owner can do now; false: only those that wait for a blocker, waitingFor or readyOn. Neither has live or held ones",
     ),
   held: z.enum(["exclude", "include", "only"]).optional(),
   hasOpenQuestions: z.boolean().optional(),

@@ -3,17 +3,30 @@ import type { TrackerEvent } from "@/server/domain/events";
 const BOARD = /^\/projects\/([A-Z][A-Z0-9]{1,9})$/;
 const ITEM = /^\/([A-Z][A-Z0-9]{1,9})-\d{1,9}$/;
 
-/** Changes that can add to or take from the Inbox. */
-const INBOX_CHANGES = ["questions", "moved", "held", "hold_lifted", "updated"];
+/**
+ * Changes that can alter the sidebar's Inbox or Manual count. A ticket of the
+ * owner's becomes ready when its blocker is merged ("work") or its `blocks`
+ * link goes ("relation").
+ */
+const SIDEBAR_CHANGES = [
+  "created",
+  "questions",
+  "moved",
+  "held",
+  "hold_lifted",
+  "updated",
+  "work",
+  "relation",
+];
 
 /** Whether a change could alter what the page at `pathname` shows. */
 export function affectsPage(event: TrackerEvent, pathname: string): boolean {
   if (event.type === "labels") return true;
   if (event.type === "startable_projects") return ITEM.test(pathname);
-  // Every page of the app has the sidebar with the Inbox count (TT-9).
+  // Every page of the app has the sidebar with these counts (TT-9).
   if (
     event.type === "item" &&
-    INBOX_CHANGES.includes(event.change) &&
+    SIDEBAR_CHANGES.includes(event.change) &&
     !pathname.startsWith("/connect")
   )
     return true;

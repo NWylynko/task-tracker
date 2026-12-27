@@ -48,6 +48,7 @@ test("the overview token reads the overview and opens nothing else", async () =>
   const overview = (await response.json()) as Record<string, unknown>;
   expect(Object.keys(overview).sort()).toEqual([
     "inWork",
+    "later",
     "live",
     "questions",
     "stages",

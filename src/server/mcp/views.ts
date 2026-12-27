@@ -104,6 +104,20 @@ export const itemOut = z.object({
   owner: z
     .boolean()
     .describe("The owner's to do by hand: agents don't work on it"),
+  waitingFor: z
+    .string()
+    .nullable()
+    .describe("What the owner's ticket waits for that isn't a ticket"),
+  readyOn: z
+    .string()
+    .nullable()
+    .describe("The day the owner can do it from, like 2026-12-30"),
+  ready: z
+    .boolean()
+    .nullable()
+    .describe(
+      "Whether the owner can do it now: no unfinished blocker, no waitingFor, and readyOn has come. null when it is an agent's, live, held or in an archived project",
+    ),
   labels: z.array(z.string()),
   openQuestions: z.number(),
   parentKey: z.string().nullable(),
@@ -493,6 +507,9 @@ export function toItemOut(item: ItemSummary) {
     hold: toHoldOut(item.hold),
     claim: toClaimOut(item.claim),
     owner: item.owner !== null,
+    waitingFor: item.waitingFor,
+    readyOn: item.readyOn,
+    ready: item.ready,
     labels: item.labels.map((label) => label.name),
     openQuestions: item.openQuestions,
     parentKey: item.parentKey,
@@ -627,13 +644,24 @@ function orderText(item: ItemSummary): string | null {
   return item.priority === "none" ? null : item.priority;
 }
 
+/** Whether the owner can do it now, or what it waits for besides tickets. */
+function readyText(item: ItemSummary): string {
+  if (item.ready === null) return "";
+  if (item.ready) return ", ready now";
+  const reasons = [
+    item.waitingFor === null ? null : `waits for ${item.waitingFor}`,
+    item.readyOn === null ? null : `not before ${item.readyOn}`,
+  ].filter(Boolean);
+  return `, later${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}`;
+}
+
 /** One line per item, for lists. */
 export function itemLine(item: ItemSummary): string {
   const facts = [
     stageLabel(item.status),
     orderText(item),
     item.type,
-    item.owner === null ? null : `${item.owner}'s to do`,
+    item.owner === null ? null : `${item.owner}'s to do${readyText(item)}`,
     claimText(item.claim),
     holdText(item.hold),
     item.openQuestions > 0
@@ -676,7 +704,9 @@ export function itemStateMarkdown(item: ItemDetail): string {
   const claim = claimText(item.claim);
   if (claim) lines.push(`Claim: ${claim}`);
   if (item.owner !== null)
-    lines.push(`${item.owner}'s to do by hand; agents leave it alone.`);
+    lines.push(
+      `${item.owner}'s to do by hand${readyText(item)}; agents leave it alone.`,
+    );
   if (item.openQuestions > 0)
     lines.push(`Open questions: ${String(item.openQuestions)}`);
   lines.push("Allowed moves:", movesText(item));
@@ -700,7 +730,9 @@ export function itemMarkdown(
     `- Claim: ${claimText(item.claim) ?? "unclaimed"}`,
     ...(item.owner === null
       ? []
-      : [`- **${item.owner}'s to do by hand**; agents leave it alone`]),
+      : [
+          `- **${item.owner}'s to do by hand**${readyText(item)}; agents leave it alone`,
+        ]),
     `- Revision: ${String(item.revision)} · Created by ${item.createdBy}`,
   ];
   if (item.hold) {

@@ -18,8 +18,15 @@ import {
   type ItemStatus,
 } from "@/server/db/schema";
 import { formatKey } from "./keys";
-import { isMerged, isOpenQuestion, isUnfinished, manualWhere } from "./queries";
-import { PRIORITY_ORDER } from "./ranking";
+import {
+  isMerged,
+  isOpenQuestion,
+  isUnfinished,
+  laterOrder,
+  manualOrder,
+  manualWhere,
+  openBlockers,
+} from "./queries";
 
 /** Times are milliseconds since 1970. */
 export type Overview = {
@@ -35,10 +42,26 @@ export type Overview = {
     total: number;
     shown: { key: string; text: string; askedAt: number }[];
   };
-  /** What only the owner can do, most urgent first. */
+  /** What only the owner can do, and can do now, most urgent first. */
   yours: {
     total: number;
     shown: { key: string; title: string; priority: ItemPriority }[];
+  };
+  /**
+   * What only the owner can do, but not yet (TT-93): those with a day to come
+   * first, the soonest on top.
+   */
+  later: {
+    total: number;
+    shown: {
+      key: string;
+      title: string;
+      waitingFor: string | null;
+      /** A day like "2026-12-30", in the owner's time zone. */
+      readyOn: string | null;
+      /** The keys of the unfinished tickets that block it. */
+      blockedBy: string[];
+    }[];
   };
   /** In progress or in PR, the latest first. */
   inWork: {
@@ -132,9 +155,27 @@ export async function readOverview(tx: Executor): Promise<Overview> {
     .select({ ...ofItem, priority: items.priority, total })
     .from(items)
     .innerJoin(projects, eq(items.projectId, projects.id))
-    .where(manualWhere)
-    .orderBy(asc(PRIORITY_ORDER), asc(items.createdAt))
+    .where(manualWhere(tx, true))
+    .orderBy(...manualOrder())
     .limit(12);
+
+  const later = await tx
+    .select({
+      ...ofItem,
+      id: items.id,
+      waitingFor: items.waitingFor,
+      readyOn: items.readyOn,
+      total,
+    })
+    .from(items)
+    .innerJoin(projects, eq(items.projectId, projects.id))
+    .where(manualWhere(tx, false))
+    .orderBy(...laterOrder())
+    .limit(12);
+  const blockers = await openBlockers(
+    tx,
+    later.map((row) => row.id),
+  );
 
   const inWork = await tx
     .select({
@@ -179,6 +220,16 @@ export async function readOverview(tx: Executor): Promise<Overview> {
         key: keyOf(row),
         title: short(row.title),
         priority: row.priority,
+      })),
+    },
+    later: {
+      total: later[0]?.total ?? 0,
+      shown: later.map((row) => ({
+        key: keyOf(row),
+        title: short(row.title),
+        waitingFor: row.waitingFor === null ? null : short(row.waitingFor),
+        readyOn: row.readyOn,
+        blockedBy: (blockers.get(row.id) ?? []).map(({ key }) => key),
       })),
     },
     inWork: inWork.map((row) => ({
