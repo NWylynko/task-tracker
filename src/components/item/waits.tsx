@@ -92,6 +92,31 @@ export function OwnerWaits({
   );
 }
 
+/** TT-91: what an agent's ticket waits for. Agents write it. */
+export function AgentWaits({
+  itemKey,
+  waitingFor,
+}: {
+  itemKey: string;
+  waitingFor: string;
+}) {
+  const { pending, run } = useAction();
+  return (
+    <Row label="Waits for">
+      <div className="flex items-center gap-1">
+        <span className="min-w-0 flex-1 wrap-anywhere">{waitingFor}</span>
+        <ClearButton
+          label="Clear what it waits for"
+          disabled={pending}
+          onClick={() =>
+            void run(() => updateItemAction({ key: itemKey, waitingFor: null }))
+          }
+        />
+      </div>
+    </Row>
+  );
+}
+
 function ClearButton({
   label,
   ...props

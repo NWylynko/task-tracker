@@ -713,7 +713,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Update an item",
       description:
-        "Edit an item's title, description, type, priority, labels or parent, or mark it as the owner's to do by hand (owner). waitingFor and readyOn say what an owner's ticket waits for; null clears them. Pass ifRevision (from get_item) to refuse the change if someone else edited the item since you read it.",
+        "Edit an item's title, description, type, priority, labels or parent, or mark it as the owner's to do by hand (owner). waitingFor says what it waits for that isn't a ticket, and readyOn from which day the owner can do an owner's ticket; null clears them. Pass ifRevision (from get_item) to refuse the change if someone else edited the item since you read it.",
       input: withAgent(updateItemInput),
       output: itemStateOut.extend({ changed: z.boolean() }),
       annotations: UPSERT,
@@ -1161,7 +1161,7 @@ export function registerTools(server: McpServer, connection: Connection) {
     {
       title: "Post progress",
       description:
-        "A short progress update (1–3 lines: what changed, what's next), attached to a recorded branch or PR when there is one. Post when you start, when the plan is settled, on each push or CI result, when the PR opens, after addressing review, and at least every 30 minutes of active work. Any agent may post, under its own name (e.g. a manager reporting a merge)." +
+        "A short progress update (1–3 lines: what changed, what's next), attached to a recorded branch or PR when there is one. Post when you start, when the plan is settled, on each push or CI result, when the PR opens, after addressing review, and at least every 30 minutes of active work. Any agent may post, under its own name (e.g. a manager reporting a merge). Pass waitingFor when what the ticket waits for has changed, null when it waits for nothing any more; on another agent's claimed ticket that is refused." +
         EMBED_NOTE,
       input: withAgent(postProgressInput),
       output: z.object({

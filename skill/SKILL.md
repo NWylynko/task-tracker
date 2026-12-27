@@ -1,7 +1,7 @@
 ---
 name: task-tracker
 description: How to work tickets in the owner's task tracker over MCP — triage raw issues, ask the owner questions, claim tickets, record branches and PRs (including stacks), post progress and move tickets through the pipeline. Use whenever you pick up, create, triage or update work in the tracker.
-version: 1.17.0
+version: 1.18.0
 ---
 
 # Working in the task tracker
@@ -245,8 +245,8 @@ say what it waits for:
 - **a day**: `readyOn` (`2026-12-30`). It is over when that day starts in the
   owner's time zone.
 
-`create_item`, `triage_item` and `update_item` take both fields, on the owner's
-tickets only. The ticket is later until every reason is over, then it turns
+`create_item`, `triage_item` and `update_item` take both fields. `readyOn` is for
+the owner's tickets only. The ticket is later until every reason is over, then it turns
 ready by itself: `ready` in `get_item` says which it is, and `search_items` with
 `ready: true` or `ready: false` lists them.
 
@@ -311,6 +311,20 @@ When a base PR merges:
   owner watches these to see where things stand.
 - **Discussion** (`add_comment`) is for things a person should read and maybe
   reply to: design notes, trade-offs, findings.
+
+**Say what your ticket waits for** when that isn't a ticket: a review, a deploy,
+an answer from another team. The owner sees it on the ticket and on a page that
+lists all work, without reading your comments.
+
+- Set `waitingFor` in the `post_progress` you make anyway, or with `update_item`:
+  a few words that finish "Waits for …" ("the review of the new layout").
+- **It stays until you change it.** Pass `null` as soon as it is over. It is
+  also cleared when the ticket goes live, or changes hands between the owner and
+  the agents.
+- On an agent's ticket it only informs: `find_work` still offers the ticket. If
+  it can't start before another ticket is done, use `link_items` with `blocks`.
+- On another agent's claimed ticket you can't set it, like any other edit.
+- **Put nothing private in it**: `/api/overview` shows it to another program.
 
 ## 9. Screenshots and recordings
 
@@ -429,6 +443,9 @@ on it; don't retry the same call unchanged. Common ones:
 
 ## 13. Recent changes
 
+- **1.18.0**: `waitingFor` is for every ticket, and `post_progress` takes it too.
+  Say there what your ticket waits for, and clear it when that is over
+  (section 8).
 - **1.17.0**: an owner's ticket is ready or later. Set `waitingFor` or `readyOn`,
   or link a blocker, instead of parking it; `search_items` filters by `ready`
   (section 5).

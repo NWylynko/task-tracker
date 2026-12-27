@@ -23,13 +23,15 @@ A reader (the review agent's Cloudflare service token) sees every page and must 
 - **Call `getOwner()` by default.** It refuses a reader. Server Actions get it through `run()`, uploads through `ownerRoute()`.
 - **`getViewer()` and `runReadOnly()` let a reader in.** Use them only where nothing is written and nothing returned is a secret or a usable token.
 - **A new route under `/api`** is closed to a reader until it is listed in `src/server/auth/reader.ts`.
-- **`/api/overview` has a login of its own,** `OVERVIEW_TOKEN`, which opens nothing else. Its answer goes to another program, so add nothing private to it: no descriptions, comments, attachments, sessions or email addresses. `waitingFor` is the one free text in it besides titles and questions.
+- **`/api/overview` has a login of its own,** `OVERVIEW_TOKEN`, which opens nothing else. Its answer goes to another program, so add nothing private to it: no descriptions, comments, attachments or email addresses. The one session in it is the claude.ai address an agent gave with its claim, which is a link and not a login: show it only for the claim it belongs to, as `claimsOf()` does. `waitingFor` is the one free text in it besides titles and questions.
+- **The overview is read every 30 seconds.** Keep its number of queries the same however many tickets there are; `tests/integration/overview.test.ts` counts them.
 - **A new read-only action** also goes in `OPEN_TO_A_READER` in `tests/e2e/review-agent.spec.ts`, which calls every action in the build as a reader.
 
 ## The owner's tickets: ready or later
 
 - **`manualWhere()` in `src/server/domain/queries.ts` is the one rule** for what the owner can do now. The Manual page, its badge, `search_items` and `/api/overview` use it. Don't write a second one.
 - **Postgres works out the owner's day** (`src/server/domain/owner-day.ts`) from its own clock and `OWNER_TIME_ZONE`, so daylight saving needs no code here. Tests set that clock with `tests/support/fake-clock.ts`.
+- **On an agent's ticket `waitingFor` only informs.** `canBePickedUp()` doesn't look at it. It is cleared when a ticket goes live or changes hands between the owner and the agents. `readyOn` is for the owner's tickets only.
 
 ## Live updates
 

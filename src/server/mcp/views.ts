@@ -107,7 +107,9 @@ export const itemOut = z.object({
   waitingFor: z
     .string()
     .nullable()
-    .describe("What the owner's ticket waits for that isn't a ticket"),
+    .describe(
+      "What it waits for that isn't a ticket. It holds back only the owner's tickets",
+    ),
   readyOn: z
     .string()
     .nullable()
@@ -644,12 +646,16 @@ function orderText(item: ItemSummary): string | null {
   return item.priority === "none" ? null : item.priority;
 }
 
+function waitText(item: ItemSummary): string | null {
+  return item.waitingFor === null ? null : `waits for ${item.waitingFor}`;
+}
+
 /** Whether the owner can do it now, or what it waits for besides tickets. */
 function readyText(item: ItemSummary): string {
   if (item.ready === null) return "";
   if (item.ready) return ", ready now";
   const reasons = [
-    item.waitingFor === null ? null : `waits for ${item.waitingFor}`,
+    waitText(item),
     item.readyOn === null ? null : `not before ${item.readyOn}`,
   ].filter(Boolean);
   return `, later${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}`;
@@ -661,7 +667,9 @@ export function itemLine(item: ItemSummary): string {
     stageLabel(item.status),
     orderText(item),
     item.type,
-    item.owner === null ? null : `${item.owner}'s to do${readyText(item)}`,
+    item.owner === null
+      ? waitText(item)
+      : `${item.owner}'s to do${readyText(item)}`,
     claimText(item.claim),
     holdText(item.hold),
     item.openQuestions > 0
@@ -707,6 +715,8 @@ export function itemStateMarkdown(item: ItemDetail): string {
     lines.push(
       `${item.owner}'s to do by hand${readyText(item)}; agents leave it alone.`,
     );
+  else if (item.waitingFor !== null)
+    lines.push(`Waits for: ${item.waitingFor}`);
   if (item.openQuestions > 0)
     lines.push(`Open questions: ${String(item.openQuestions)}`);
   lines.push("Allowed moves:", movesText(item));
@@ -729,7 +739,9 @@ export function itemMarkdown(
     `- Labels: ${item.labels.map((label) => label.name).join(", ") || "none"}`,
     `- Claim: ${claimText(item.claim) ?? "unclaimed"}`,
     ...(item.owner === null
-      ? []
+      ? item.waitingFor === null
+        ? []
+        : [`- Waits for: ${item.waitingFor}`]
       : [
           `- **${item.owner}'s to do by hand**${readyText(item)}; agents leave it alone`,
         ]),
