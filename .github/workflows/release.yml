@@ -1,7 +1,8 @@
-# Releases main's newest commit, four times a day or by hand when it is
-# urgent: every check in ci.yml, then the image that this run built and
-# started gets its release tag and `latest`, and a GitHub release says what
-# changed. With nothing new on main, or a red check, nothing is released.
+# Releases main's newest commit, at most once in each of the day's four
+# windows, or at any time when it is urgent: every check in ci.yml, then the
+# image that this run built and started gets its release tag and `latest`, and
+# a GitHub release says what changed. With nothing new on main, or a red check,
+# nothing is released.
 #
 # It deploys nothing: whoever runs the tracker pins the release's commit and
 # digest (README, "Releases").
@@ -15,13 +16,18 @@ name: Release
 on:
   schedule:
     # Between Clubhouse's releases, which start at 02:15, 08:15, 14:15 and 20:15.
+    # GitHub is often hours late, so tracker-dev starts each window by hand.
+    # scripts/release-pick has the same times.
     - cron: "15 5,11,17,23 * * *"
   workflow_dispatch:
-    inputs:
+    inputs: # Exactly one of the two: scripts/release-pick refuses the rest.
+      planned-window:
+        description: Start the current release window, as the schedule does
+        type: boolean
+        default: false
       reason:
-        description: Why this can't wait for the next scheduled release
+        description: "Urgent: why this can't wait for the next window"
         type: string
-        required: true
 
 # One at a time. A run that is releasing always finishes.
 concurrency:
@@ -47,6 +53,7 @@ jobs:
           fetch-depth: 0 # With the tags of the releases before.
       - id: pick
         env:
+          PLANNED_WINDOW: ${{ inputs.planned-window }}
           REASON: ${{ inputs.reason }}
         run: scripts/release-pick
 

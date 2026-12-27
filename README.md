@@ -114,6 +114,18 @@ same name lists:
 If nothing changed since the last release, or a check fails, nothing is
 released.
 
+**Each of these times begins a release window,** which lasts until the next one.
+GitHub's schedule often starts hours late, so the window is also started by
+hand, at its time:
+
+```sh
+gh workflow run release.yml --ref main -f planned-window=true
+```
+
+A window has at most one release. Once there is one, urgent ones included,
+another start in that window releases nothing, also if something was merged in
+between. That waits for the next window.
+
 **To deploy one,** pin the release's commit (each `?ref=` below) and its digest
 together, and back the database up first if it has a migration. Nothing here
 deploys by itself. For what changed since the version you run, if that isn't the
@@ -123,8 +135,9 @@ release before:
 scripts/release-notes "$(curl -s https://tracker.example.com/healthz | grep -oP '"version":"\K\w+')" origin/main
 ```
 
-**An urgent fix** doesn't wait for the next time: run the Release workflow on
-`main` by hand, with the reason. It runs the same checks first.
+**An urgent fix** doesn't wait for the next window: run the Release workflow on
+`main` by hand, with the reason instead. It runs the same checks first, and the
+release's notes say that it was urgent, and why.
 
 ```sh
 gh workflow run release.yml --ref main -f reason='Agents get an error when they sign in'

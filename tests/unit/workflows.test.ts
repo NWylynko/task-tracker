@@ -205,7 +205,17 @@ describe("release.yml", () => {
       "  workflow_dispatch:",
     ]);
     expect(triggers).toContain('- cron: "15 5,11,17,23 * * *"\n');
-    expect(triggers).toMatch(/reason:\n(?: {8}.*\n)* {8}required: true\n/);
+    // Neither is required: scripts/release-pick wants exactly one of them.
+    expect(triggers.match(/^ {6}[\w-]+:/gm)).toEqual([
+      "      planned-window:",
+      "      reason:",
+    ]);
+    expect(triggers).toMatch(
+      /planned-window:\n(?: {8}.*\n)* {8}type: boolean\n {8}default: false\n/,
+    );
+    const pick = jobs.get("pick") ?? "";
+    expect(pick).toContain("PLANNED_WINDOW: ${{ inputs.planned-window }}\n");
+    expect(pick).toContain("REASON: ${{ inputs.reason }}\n");
   });
 
   it("releases only after every check in ci.yml and a start of the image", () => {

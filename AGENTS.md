@@ -76,6 +76,8 @@ Agents write the pull requests and they merge on green checks, so CI treats ever
 - **A new setting goes in `.env.example`.** The release notes find it there.
 - **A release leaves no check out:** it runs all of `ci.yml`, started by `schedule` or `workflow_dispatch`. A job there that needs another permission needs it in `release.yml`'s `tests` job too, or releases don't start.
 - **Never start one to try a change:** a run by hand is a real release.
+- **A run by hand is a planned window or urgent.** tracker-dev starts each window with `-f planned-window=true`, because GitHub's schedule is late; the schedule is the fallback. `-f reason='…'` is only for what can't wait. `scripts/release-pick` refuses neither and both.
+- **One release per window,** except urgent ones. The pick reads when the newest release was made from its tag's name, so keep that format. Its window times and the cron line change together: `tests/unit/release.test.ts` compares them.
 
 ## Checks
 
