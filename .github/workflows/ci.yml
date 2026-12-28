@@ -41,7 +41,7 @@ jobs:
     # The image agents work in (dev-image/), by digest, so a commit passes or
     # fails the same way for both. It has every tool: install none here.
     container:
-      image: ghcr.io/nwylynko/task-tracker-dev:sha-cc4691a1540c@sha256:dbbc78f32a2cf7cff58f47a425290cc74024615431d0f6ad33ab4af61aec8ab8
+      image: ghcr.io/nwylynko/task-tracker-dev:sha-df75f524bf06@sha256:c1d3b9392eb411976298eade8d38713ac56e7a99528477eb31d7f3edf8292ac5
       options: --init
     defaults:
       run:
@@ -81,7 +81,7 @@ jobs:
           --health-retries 30
     env:
       # The same line as .dev-image: Déjà vu saves and leaves out tests only there.
-      DEV_IMAGE: ghcr.io/nwylynko/task-tracker-dev:sha-cc4691a1540c@sha256:dbbc78f32a2cf7cff58f47a425290cc74024615431d0f6ad33ab4af61aec8ab8
+      DEV_IMAGE: ghcr.io/nwylynko/task-tracker-dev:sha-df75f524bf06@sha256:c1d3b9392eb411976298eade8d38713ac56e7a99528477eb31d7f3edf8292ac5
       TEST_DATABASE_URL: postgres://tracker:tracker@postgres:5432/tracker
       TEST_S3_ENDPOINT: http://s3:7070
     steps:
@@ -102,7 +102,7 @@ jobs:
     # The image agents work in (dev-image/), by digest, so a commit passes or
     # fails the same way for both. It has every tool: install none here.
     container:
-      image: ghcr.io/nwylynko/task-tracker-dev:sha-cc4691a1540c@sha256:dbbc78f32a2cf7cff58f47a425290cc74024615431d0f6ad33ab4af61aec8ab8
+      image: ghcr.io/nwylynko/task-tracker-dev:sha-df75f524bf06@sha256:c1d3b9392eb411976298eade8d38713ac56e7a99528477eb31d7f3edf8292ac5
       options: --init
     defaults:
       run:
@@ -142,7 +142,7 @@ jobs:
           --health-retries 30
     env:
       # The same line as .dev-image: Déjà vu saves and leaves out tests only there.
-      DEV_IMAGE: ghcr.io/nwylynko/task-tracker-dev:sha-cc4691a1540c@sha256:dbbc78f32a2cf7cff58f47a425290cc74024615431d0f6ad33ab4af61aec8ab8
+      DEV_IMAGE: ghcr.io/nwylynko/task-tracker-dev:sha-df75f524bf06@sha256:c1d3b9392eb411976298eade8d38713ac56e7a99528477eb31d7f3edf8292ac5
       E2E_DATABASE_URL: postgres://tracker:tracker@postgres:5432/tracker_e2e
       E2E_S3_ENDPOINT: http://s3:7070
     steps:
