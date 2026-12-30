@@ -42,12 +42,11 @@ import { ATTACHMENT_CONTENT_TYPES } from "@/lib/attachment-types";
  * below, dates as ISO strings) and a short markdown rendering of the same
  * data for the model to read.
  *
- * The generated JSON Schemas forbid additional properties, and MCP clients
- * reject a whole result that has one. So every `to*Out` mapper below copies
- * exactly the fields its schema declares, never a spread of a domain
- * object: domain types gain fields (ids, `*Kind`, timestamps) that must not
- * leak into structured content (TT-5). tools.ts also strips anything
- * undeclared before sending, as a backstop.
+ * Every `to*Out` mapper below copies exactly the fields its schema declares,
+ * never a spread of a domain object: domain types gain fields (ids, `*Kind`,
+ * timestamps) that must not leak into structured content (TT-5). tools.ts also
+ * strips anything undeclared before sending, as a backstop. The schemas that
+ * clients get allow unknown fields, so that a field can be added (TT-97).
  */
 
 const iso = z.string().describe("ISO 8601 timestamp");

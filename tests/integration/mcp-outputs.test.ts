@@ -3,16 +3,17 @@ import {
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { activity, comments, items } from "@/server/db/schema";
-import { droppedKeys, structuredOutput } from "@/server/mcp/tools";
+import { TOOL_NAMES, droppedKeys, structuredOutput } from "@/server/mcp/tools";
 import { RESOURCE, call, connectAgent } from "../support/agent-flow";
 import { setupTestDatabase } from "../support/db";
 
 /**
  * TT-5: every tool's structured content must match its output schema as a
- * real MCP client checks it (no undeclared fields), on a ticket that has
+ * real MCP client checks it, and have no undeclared fields (tools.ts throws
+ * on one outside production), on a ticket that has
  * everything: work records with and without a PR and stacked both ways,
  * answered, withdrawn and open questions, comments, progress, every kind of
  * relation, a parent, sub-items, a held relation and a stale claim.
@@ -21,20 +22,28 @@ import { setupTestDatabase } from "../support/db";
 const database = setupTestDatabase();
 
 let client: Client;
+let transport: StreamableHTTPClientTransport;
+
+/** Where a JSON Schema forbids unknown fields, at any depth. */
+function closedObjects(schema: unknown, path = ""): string[] {
+  if (schema === null || typeof schema !== "object") return [];
+  return Object.entries(schema).flatMap(([key, value]) =>
+    key === "additionalProperties" && value === false
+      ? [path || "/"]
+      : closedObjects(value, `${path}/${key}`),
+  );
+}
 
 beforeAll(async () => {
   const { accessToken } = await connectAgent("bot-outputs");
   client = new Client({ name: "outputs-agent", version: "1.0.0" });
-  const transport = new StreamableHTTPClientTransport(new URL(RESOURCE), {
+  transport = new StreamableHTTPClientTransport(new URL(RESOURCE), {
     fetch: (url, init) => call(url, init),
     requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
   });
   await client.connect(transport);
   // The client validates results only against output schemas it has listed.
-  const { tools } = await client.listTools();
-  for (const tool of tools) {
-    expect(tool.outputSchema?.additionalProperties, tool.name).toBe(false);
-  }
+  await client.listTools();
 });
 
 afterAll(async () => {
@@ -538,6 +547,62 @@ describe("parents with sub-items (TT-15)", () => {
   });
 });
 
+describe("a deploy that adds fields to an answer (TT-97)", () => {
+  it("lists output schemas that allow unknown fields at every level", async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual(
+      [...TOOL_NAMES].sort(),
+    );
+    for (const tool of tools) {
+      expect(tool.outputSchema?.properties, tool.name).toBeDefined();
+      expect(closedObjects(tool.outputSchema), tool.name).toEqual([]);
+    }
+  });
+
+  it("doesn't break a client that connected before it", async () => {
+    await ok("manage_project", {
+      action: "create",
+      key: "NEWER",
+      name: "Newer server",
+    });
+    const { key } = await ok("create_item", {
+      project: "NEWER",
+      title: "Claimed after a deploy",
+      type: "bug",
+    });
+    // The client keeps the schemas it listed. Its answers now come from a
+    // newer server: one more field at the top, in a nullable object and in
+    // an object in a list.
+    const receive = transport.onmessage;
+    transport.onmessage = (message) => {
+      const { result } = message as { result?: ToolResult };
+      const answer = result?.structuredContent as
+        { claim: object; allowedMoves: object[] } | undefined;
+      if (answer) {
+        Object.assign(answer, { addedLater: 1 });
+        Object.assign(answer.claim, { addedLater: 2 });
+        for (const move of answer.allowedMoves) {
+          Object.assign(move, { addedLater: 3 });
+        }
+      }
+      receive?.(message);
+    };
+    try {
+      const claimed = await ok("claim_item", { key, agent: "worker" });
+      expect(claimed).toMatchObject({
+        key,
+        addedLater: 1,
+        claim: { agent: "worker", addedLater: 2 },
+      });
+      expect((claimed.allowedMoves as object[])[0]).toMatchObject({
+        addedLater: 3,
+      });
+    } finally {
+      transport.onmessage = receive;
+    }
+  });
+});
+
 describe("structuredOutput", () => {
   const schema = z.object({
     a: z.string(),
@@ -554,6 +619,21 @@ describe("structuredOutput", () => {
     expect(() =>
       structuredOutput("t", schema, { a: "x", list: [{ b: 1, id: "leak" }] }),
     ).toThrow("/list/0/id");
+  });
+
+  it("strips undeclared fields in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      expect(
+        structuredOutput("t", schema, {
+          a: "x",
+          id: "leak",
+          list: [{ b: 1, id: "leak" }],
+        }),
+      ).toEqual({ a: "x", list: [{ b: 1 }] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("finds every dropped path", () => {
