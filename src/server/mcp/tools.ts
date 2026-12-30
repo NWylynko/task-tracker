@@ -296,10 +296,41 @@ export function droppedKeys(sent: unknown, kept: unknown, path = ""): string[] {
 }
 
 /**
+ * The output schema as clients get it: unknown fields are allowed at every
+ * level. A client checks answers against the schemas it loaded when it
+ * connected, so a deploy that adds a field would otherwise break it (TT-97).
+ * structuredOutput() is what keeps undeclared fields from being sent.
+ */
+function outputSchemaForClients(output: z.ZodObject) {
+  const standard = output["~standard"];
+  const toJsonSchema = standard.jsonSchema.output;
+  const allowUnknownFields = (node: {
+    jsonSchema: z.core.JSONSchema.BaseSchema;
+  }) => {
+    if (node.jsonSchema.additionalProperties === false) {
+      delete node.jsonSchema.additionalProperties;
+    }
+  };
+  return {
+    "~standard": {
+      ...standard,
+      jsonSchema: {
+        ...standard.jsonSchema,
+        output: (options: Parameters<typeof toJsonSchema>[0]) =>
+          toJsonSchema({
+            ...options,
+            libraryOptions: { override: allowUnknownFields },
+          }),
+      },
+    },
+  };
+}
+
+/**
  * Structured content exactly as the output schema declares it. Undeclared
- * fields would make clients reject the whole result (TT-5), so they are
- * stripped and logged in production; anywhere else they throw, so tests
- * catch a mapper that copies too much.
+ * fields are private or a mistake (TT-5), so they are stripped and logged in
+ * production; anywhere else they throw, so tests catch a mapper that copies
+ * too much.
  */
 export function structuredOutput(
   name: string,
@@ -364,7 +395,7 @@ export function registerTools(server: McpServer, connection: Connection) {
         title: config.title,
         description: config.description,
         inputSchema: config.input,
-        outputSchema: config.output,
+        outputSchema: outputSchemaForClients(config.output),
         annotations: { title: config.title, ...config.annotations },
       },
       // The SDK has validated `args` against `input` already.

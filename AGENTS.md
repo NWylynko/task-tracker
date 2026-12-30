@@ -42,6 +42,14 @@ A page and its event stream each carry a change marker (`src/server/realtime/cha
 - **A day that starts sends no event.** `LiveUpdates` has one timer, to the owner's next midnight. It is the only one for this.
 - **`affectsPage()` also decides about pages that aren't open.** Next.js keeps the pages you leave and shows them again on Back and Forward. `src/lib/kept-pages.ts` refreshes one only if a change since then affects it, so a page that shows something new must be told there.
 
+## Changing an MCP tool's answer
+
+A connected agent checks every answer against the output schemas it loaded when it connected. If one doesn't match, it gets an error although the tool did its work, until someone types `/mcp reconnect tracker` (TT-97).
+
+- **Safe: adding a field,** at any level. The schemas that agents get allow unknown fields.
+- **Not safe: removing or renaming a field, making one nullable or optional, changing its type, or adding a value to an enum.** Add a new field instead, and keep sending the old one as it was for a while, until the agents that were connected have reconnected.
+- **Declare each field in `src/server/mcp/views.ts`.** `structuredOutput()` still refuses one that isn't: it throws in tests, and in production strips and logs it.
+
 ## Starting agents
 
 Start on a ticket asks another service, the starter, for an agent (`src/server/agent-starts/`; README's "7. Starting agents" has its interface).
