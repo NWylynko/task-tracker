@@ -18,4 +18,4 @@ jobs:
     permissions:
       id-token: write # Déjà vu's login. It can't read or write anything on GitHub.
     steps:
-      - uses: NWylynko/deja-vu/deleted-branch@5d5b1bed21eeb7df0a141651f4dce14b6a1ad91f # v0.3.0
+      - uses: NWylynko/deja-vu/deleted-branch@33d0e6870346253e4b57925ad77bc9ebc20864e0 # v0.4.0
