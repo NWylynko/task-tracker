@@ -67,6 +67,14 @@ On SIGTERM Next.js waits for every open request, and the pod is killed after 30 
 
 Before SIGTERM, the `preStop` hook in `deploy/k8s` sends SIGUSR2 and waits 10 s. The app goes on answering, but ends each connection with its answer, so a proxy isn't using one when SIGTERM closes it. Without the signal a deploy can lose an agent's call (TT-80).
 
+## Comments
+
+Comments are rare. Write one only for what the code can't show: a value or protocol repeated in another file, language or repository, a limit or quirk of something outside, or a trap that the next change would fall into. Don't say what the code does, and don't tell its history or name its ticket: that goes in the commit message or a doc.
+
+Keep comments that a tool reads, such as `eslint-disable`, `@ts-expect-error`, drizzle's `--> statement-breakpoint` and the version behind a pinned action.
+
+In code you're already changing, delete comments that break this rule and correct those that are out of date. Don't clean up the rest of the repository.
+
 ## CI rules
 
 Agents write the pull requests and they merge on green checks, so CI treats every PR as untrusted. `tests/unit/workflows.test.ts` checks the first three rules.
